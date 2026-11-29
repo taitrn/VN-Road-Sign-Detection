@@ -74,3 +74,17 @@ def test_inference_uses_saved_postprocessing_and_original_coordinates(tmp_path, 
     result = prediction.predict_image(Image.new("RGB", (1280, 720)), checkpoint)
     assert captured == dict(conf=0.25, iou=0.8, max_det=7)
     assert result["boxes"][0]["xyxy"] == [300, 200, 500, 400]
+
+
+def test_native_validation_keeps_640_cache_geometry(cache_cfg, tmp_path):
+    from ultralytics.cfg import get_cfg
+    from vn_tsd.data.dataset_contract import load_cache, stage_training_cache
+    from vn_tsd.pipelines.yolo.trainer import KhoaDetectionTrainer
+    cache = load_cache(cache_cfg)
+    staged = stage_training_cache(cache, tmp_path / "staged")
+    trainer = object.__new__(KhoaDetectionTrainer)
+    trainer.args = get_cfg()
+    trainer.model = SimpleNamespace(stride=torch.tensor([8, 16, 32]))
+    trainer.data = dict(nc=52, channels=3, names=dict(enumerate(cache.names)))
+    dataset = trainer.build_dataset(str(staged.parent / "images/val"), mode="val", batch=2)
+    assert tuple(dataset[0]["img"].shape) == (3, 640, 640)

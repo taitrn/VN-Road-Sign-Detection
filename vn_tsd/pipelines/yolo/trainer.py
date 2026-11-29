@@ -93,7 +93,8 @@ class KhoaDetectionTrainer(DetectionTrainer):
         return ExplicitYOLODataset(img_path=img_path, imgsz=640, batch_size=batch,
                                    augment=mode == "train", hyp=self.args, rect=mode == "val",
                                    cache=False, single_cls=False, stride=stride,
-                                   pad=0.0 if mode == "train" else 0.5,
+                                   # Source images are already square and stride-aligned.
+                                   pad=0.0,
                                    prefix=f"{mode}: ", task="detect", classes=None,
                                    data=self.data, fraction=1.0)
 
