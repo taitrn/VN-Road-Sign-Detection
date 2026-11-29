@@ -1,150 +1,87 @@
-# VN-Road-Sign-Detection
+﻿# VN-Road-Sign-Detection
 
-Course project (DL): Vietnamese road-sign **object detection** with two pipelines, **Faster R-CNN (ResNet-50)** and **YOLO26m**.
+Vietnamese road-sign detection for CO3133 Deep Learning. The repository contains a working **YOLO26m** pipeline and a separate Faster R-CNN scaffold. Both consume the shared 640×640 offline cache with 52 zero-based classes.
 
-Shared offline preprocessing and data analysis; online preprocessing is an optional on/off switch while tuning each pipeline.
+## Organization
 
-## Ai làm phần nào
+- `vn_tsd/data/`: shared offline preprocessing, online flags, and read-only cache validation.
+- `vn_tsd/pipelines/yolo/`: training, optional P3 refinement, safe checkpoint loading, COCO evaluation, and prediction.
+- `vn_tsd/pipelines/faster_rcnn/`: the other team's torchvision pipeline.
+- `configs/`: shared batches, class table, pipeline recipes, runtimes, and experiment overrides.
+- `tools/`: command-line entry points; `tests/`: pytest unit and integration tests.
+- `analysis/`, `demo/`, `notebooks/`: EDA, Streamlit interface, and reproducible workflows. Demo integration remains its owner's responsibility.
 
-Ba người. Mỗi TODO ghi tên team. Danh sách file: TEAM_CHECKLIST.md.
+The offline team owns preprocessing and EDA; the YOLO and Faster R-CNN teams own their respective model/online code; the demo team owns presentation and scene geometry. Preserve shared class IDs and splits. Do not edit packaged submission copies when changing source.
 
-- **Team analysis + preprocessing offline**: analysis/, vn_tsd/data/preprocess_offline.py, notebook 01 và 02.
-- **Team pipeline YOLO26m + preprocessing online**: vn_tsd/pipelines/yolo/, configs/pipelines/yolo26m.yaml, notebook 04, nhánh eval YOLO.
-- **Team pipeline Faster R-CNN + preprocessing online**: vn_tsd/pipelines/faster_rcnn/, configs/pipelines/faster_rcnn.yaml, notebook 03, nhánh eval Faster R-CNN.
-- **Team demo + phân tích hình học và cấu trúc cảnh**: demo/ (kể cả demo/geometry.py), notebook 05. Hình học và cấu trúc cảnh theo mục 3.2 đề tổng hợp. Demo vẽ box từ checkpoint, không train model.
+## Install and verify
 
-## Phân tích dữ liệu
-
-Team analysis + preprocessing offline làm hai lần, cùng một bộ hình.
-
-- Trước preprocessing offline: trên ảnh gốc và nhãn YOLO. Phân bố lớp, kích thước box, heatmap tâm box, số ảnh mỗi split, box nhỏ hơn min_box_px.
-- Sau preprocessing offline: cùng các hình đó trên cache đã letterbox và augmentation, để xem bản dùng chung còn lệch lớp hoặc box không.
-
-## Preprocessing offline
-
-Ảnh sau bước này là chuẩn finetune chung cho cả Faster R-CNN và YOLO26m. Không crop thành từng biển.
-
-- Letterbox 640, pad 114, ghi lại box YOLO theo ảnh mới.
-- Có augmentation phù hợp trong cùng bước này. Không lật ngang, vì có biển đối xứng gương.
-- Lưu images và labels cho train, val, test, kèm data.yaml và meta.json.
-- Online preprocess không nằm ở đây. Từng team pipeline tự bật khi tune, và không sửa cache này.
-
-## Sườn chung khi train
-
-Cách dựng model và preprocessing online là việc của từng team. Phần dưới cả hai pipeline phải giữ.
-
-- W&B bắt buộc.
-- Hết train thì tự eval trên test. Eval test cũng chạy riêng bằng tools/run_eval.
-- Seed lúc tìm config là 42. Khi chốt config, chạy thêm 7, 21, 123, 2026 rồi báo trung bình và độ lệch chuẩn.
-- Full train một mạch từ weight pretrained, có warmup learning rate. Không làm hai stage khóa backbone rồi mở ra. Cả YOLO26m và Faster R-CNN dùng cùng kiểu này.
-- Train trên Kaggle 2x T4, cùng kiểu DDP với pipeline DL bên classification: torchrun --nproc_per_node=2, AMP.
-- Batch train và batch eval là tổng của cả hai GPU, và phải giống nhau ở cả hai pipeline. Chọn số sát VRAM của 2 T4 trên Kaggle để tận dụng. Team Faster R-CNN không đưa cả tổng đó vào mỗi GPU. Team YOLO đưa nguyên tổng cho Ultralytics.
-- Team Faster R-CNN: data 52 lớp, head torchvision là 53 vì có background.
-- Early stopping patience là 10, dùng chung như batch size. Đổi thì báo team kia.
-
-- Metric chính sau mỗi epoch val, dùng để chọn best checkpoint: mAP50-95. Báo thêm mAP50, mAP75 và AR@100.
-
-## Log lúc train
-
-Cả hai pipeline gọi `vn_tsd/runtime/train_log.py`. Không tự in một format khác.
-
-Trong epoch có thanh tqdm giống pipeline DL bên classification: `[train] Epoch  1/20`, postfix `loss`. Rank không phải main thì tắt thanh.
-
-Hết epoch in một dòng, cùng thứ tự metric:
-
-`[train] Epoch  1/20 | train_loss: 1.2346 | val_loss: 0.9877 | mAP50-95: 0.4100 | mAP50: 0.7200 | mAP75: 0.4500 | AR100: 0.5500 | lr: 5.00e-03`
-
-Khi val mAP50-95 tốt hơn thì thêm `-> [BEST VAL mAP50-95: 0.4100]`. Early stop in `[train] early stopping at epoch 10 (patience=10)`.
-
-## Lệnh torchrun
-
-Kaggle 2× T4, chạy từ thư mục gốc repo. Batch trong config là tổng của hai GPU.
-
-Faster R-CNN:
-
-```bash
-torchrun --nproc_per_node=2 -m tools.run_train --pipeline faster_rcnn --runtime configs/runtime/kaggle.yaml --run-name faster_rcnn_s42_ep20_bs8
-```
-
-YOLO26m:
-
-```bash
-torchrun --nproc_per_node=2 -m tools.run_train --pipeline yolo26m --runtime configs/runtime/kaggle.yaml --run-name yolo26m_s42_ep50_bs8
-```
-
-Mặc định là Kaggle 2× T4 với torchrun --nproc_per_node=2. Local chỉ để thử pipeline có chạy được không, dùng python -m tools.run_train và configs/runtime/local.yaml, không cố định số GPU. Thêm --data-root nếu cache không nằm ở data/processed. Thêm --online khi đang tune preprocessing online. Tên run thêm _online trước hash 8 ký tự ở đuôi.
-
-## W&B
-
-Team [HCMUT_DL](https://forge.coreweave.com/wandb/HCMUT_DL), project `BTL`, host `https://forge.coreweave.com`.
-
-Tên run hiện trên W&B, cả hai pipeline dùng một kiểu:
-
-`{pipeline}_s{seed}_ep{epochs}_bs{batch_size}[_online]_{hash8}`
-
-Ví dụ `yolo26m_s42_ep50_bs8_a1b2c3d4` và `faster_rcnn_s42_ep20_bs8_a1b2c3d4`. Bật online preprocess thì thêm `_online` ngay trước hash. Seed lúc tìm config là 42. Bốn seed còn lại chỉ đổi số sau `s`. Hash 8 ký tự ở đuôi do with_run_hash gắn, để hai lần chạy cùng config không trùng tên trên W&B.
-
-## Nhánh
-
-Mỗi team tự tạo nhánh từ main và làm trên nhánh đó:
-
-- preprocessing
-- yolo
-- faster-rcnn
-- demo
-
-## Layout
-
-| Path                                | Role                                   |
-| ----------------------------------- | -------------------------------------- |
-| `vn_tsd/data/preprocess_offline.py` | Shared cache (images + YOLO labels)    |
-| `vn_tsd/data/preprocess_online.py`  | Optional per-batch toggles             |
-| `vn_tsd/pipelines/faster_rcnn/`     | torchvision Faster R-CNN ResNet-50     |
-| `vn_tsd/pipelines/yolo/`            | Ultralytics YOLO26m                    |
-| `analysis/`                         | Offline EDA                            |
-| `demo/`                             | Streamlit demo                         |
-| `configs/shared.yaml`               | Locked shared keys                     |
-| `configs/pipelines/`                | Per-pipeline, including online toggles |
-
-## Quick start
+Use an isolated Python 3.10+ environment with a compatible torch/torchvision pair. Detection requires the exact Ultralytics and pycocotools versions in `pyproject.toml`.
 
 ```bash
 python -m venv .venv
-# Windows: .venv\Scripts\activate
-pip install -U pip && pip install -e ".[dev]"
-# training extras when you fill the TODOs:
-# pip install -e ".[detect]"
-copy .env.example .env
+# Activate .venv (Windows: .venv\Scripts\activate)
+python -m pip install -e ".[detect,dev]"
+python -m pytest -q -m "not integration"
+python -m pytest -q -m integration
 ```
 
-## CLI
+Integration tests train actual baseline/refinement models on tiny synthetic CPU fixtures and reload checkpoints in a new interpreter. They require detection dependencies but no pretrained download or W&B access. These are functional checks, not accuracy benchmarks. Real two-T4 DDP, AMP, W&B connectivity, and five-seed measurements require the target environment.
+
+## Dataset and experiment recipe
+
+Point `--data-root` at the **processed** cache containing `data.yaml`, `meta.json`, `images/{train,val,test}`, and matching `labels/` folders. Empty label files are valid negatives. Training checks all pairs, dimensions, boxes, class names, and cross-split byte duplicates. It copies the input into a writable `.dataset` beneath the run directory; framework cache writes never touch the source. Allow enough disk space for this copy.
+
+YOLO defaults: publisher `yolo26m.pt`, full fine-tuning, 50 epochs maximum, AdamW with LR 0.0002, warmup 3 epochs, cosine decay, shared global training/evaluation batches 8/16, and patience 10. Best means **validation COCO mAP50-95**; additional metrics are mAP50, mAP75, AR100, AP_small, and AR100_small. Unsupported metrics are `null`, displayed as N/A.
+
+The four overrides are `yolo_baseline_off`, `yolo_baseline_on`, `yolo_refine_off`, and `yolo_refine_on` under `configs/experiments/`. Refinement adds an identity-initialized residual convolution branch at P3. Online ON enables the configured Mosaic and geometric jitter; MixUp and HSV remain separately controlled. Flipping is prohibited for directional classes. RGB conversion, letterbox geometry, and normalization remain mandatory with online OFF. There are no implicit Albumentations transforms.
+
+## Train
+
+Use a fresh run directory for every experiment. Set `WANDB_API_KEY` through environment/Kaggle Secrets. Credentials never belong in YAML. Required tracking uses the CoreWeave API host `https://api.forge.coreweave.com`, entity `HCMUT_DL`, project `BTL`; only rank zero starts the run.
 
 ```bash
-python -m analysis.eda --data-root <VNTS>
-python -m tools.run_preprocess --data-root <VNTS>
-python -m tools.run_train --pipeline faster_rcnn --runtime configs/runtime/local.yaml --run-name faster_rcnn_s42_ep20_bs8
-python -m tools.run_train --pipeline yolo26m --runtime configs/runtime/local.yaml --run-name yolo26m_s42_ep50_bs8
-torchrun --nproc_per_node=2 -m tools.run_train --pipeline faster_rcnn --runtime configs/runtime/kaggle.yaml --run-name faster_rcnn_s42_ep20_bs8
-torchrun --nproc_per_node=2 -m tools.run_train --pipeline yolo26m --runtime configs/runtime/kaggle.yaml --run-name yolo26m_s42_ep50_bs8
-python -m tools.run_eval --pipeline yolo26m --run-dir outputs/yolo26m/<run_id>
-streamlit run demo/app.py
+torchrun --standalone --nproc_per_node=2 -m tools.run_train --pipeline yolo26m --runtime configs/runtime/kaggle.yaml --data-root /path/to/processed --overrides configs/experiments/yolo_refine_on.yaml --run-dir outputs/yolo26m/refine_on_s42
 ```
 
-`--online` / `--no-online` override `online_preprocess.enabled` for that run. Individual ops (letterbox, mosaic, hflip, ...) only apply when the master switch is on. `hflip` stays false because several sign classes are mirror pairs.
+`--run-dir` is required under torchrun. Workers derive one shared name from the launcher ID. Batch settings are global totals; do not multiply them by GPU count or change them independently of Faster R-CNN. Change seeds through an override YAML: search with 42, then repeat paired seeds 7, 21, 123, 2026 after freezing the design. `--online` / `--no-online` take precedence over YAML.
 
-## Outputs
+For an explicitly untracked, randomly initialized CPU check on a real cache:
 
-Giống repo classification. Cuối train tự ghi run.zip trong thư mục run.
-
+```bash
+python -m tools.run_train --pipeline yolo26m --runtime configs/runtime/cpu.yaml --data-root /path/to/processed --overrides configs/experiments/yolo_cpu_smoke.yaml --run-dir outputs/yolo26m/cpu_smoke
 ```
-outputs/<pipeline>/<run_id>/
-  resolved_config.yaml
-  metrics.json
-  history.json
-  figures/
-  checkpoints/checkpoint_best.pt
-  run.zip
+
+This still processes the supplied dataset; integration fixtures are faster. Set `runtime_cfg.yolo_pretrained` in an override to use an already downloaded publisher checkpoint. Fine-tuned team weights are rejected as ablation initialization.
+
+## Evaluate, predict, and hand off
+
+```bash
+python -m tools.run_eval --pipeline yolo26m --run-dir outputs/yolo26m/refine_on_s42 --split val --device cpu
+python -m tools.lock_protocol --run-dir outputs/yolo26m/refine_on_s42 --note "Design and seed selection frozen using validation"
+python -m tools.run_eval --pipeline yolo26m --run-dir outputs/yolo26m/refine_on_s42 --split test --device cpu
+python -m tools.run_predict --checkpoint outputs/yolo26m/refine_on_s42/checkpoints/checkpoint_best.pt --image /path/to/image.jpg --output outputs/prediction.json
+python -m tools.pack_outputs --run-dir outputs/yolo26m/refine_on_s42
 ```
+
+Evaluation verifies saved split/class identities; `--data-root` permits relocation without changing content. Test evaluation requires a matching protocol lock and never runs automatically with the YOLO defaults. The supplied IPCV test set was previously exposed during tuning: disclose this limitation; a lock does not make it a blind holdout.
+
+Predictions contain real model outputs in original-image pixel coordinates. The team inference checkpoint contains tensor state and primitive metadata, loaded with `weights_only=True`; it is not a native Ultralytics resume checkpoint. Use the same pinned package/code to reconstruct refinement. Native `best.pt`/`last.pt` are diagnostics; hand off `checkpoints/checkpoint_best.pt` selected by the shared COCO metric.
+
+Run artifacts include resolved/effective configuration, provenance, dataset identities, epoch history, checkpoint, first augmented batch drawing, validation metrics/predictions, and optional test results. `run.zip` excludes the staged dataset, framework caches, W&B internals, and environment files. Repack after final evaluation. Preserve failed-run diagnostics and never overwrite an existing experiment.
+
+Measure latency with `python -m tools.benchmark_yolo --checkpoint RUN/checkpoints/checkpoint_best.pt --image VALIDATION_IMAGE --device cuda --output RUN/latency.json`. Defaults are 20 warmup and 100 measured iterations with CUDA synchronization. Use identical precision and postprocessing for paired comparisons; record CPU and T4 results separately.
+
+Cache identity and COCO interfaces follow the inspected MIT-licensed [IPCV reference repository](https://github.com/tuan8p/VN-Traffic-Sign-Detection/tree/d83fbdd5cd7a01a40de226ea741794b950bfd6e3). Historical reference scores are not results of this implementation. The P3 refinement is the individual model contribution under evaluation.
+
+## Other tools
+
+```bash
+python -m tools.run_preprocess --data-root /path/to/raw
+python -m analysis.eda --data-root /path/to/raw
+python -m streamlit run demo/app.py
+```
+
+Faster R-CNN training/evaluation and demo checkpoint integration remain separate team work. Report measured results with seed, dataset/config hashes, stopping epoch, and software versions; do not claim gains from the CPU smoke tests.
 
 ## License
 

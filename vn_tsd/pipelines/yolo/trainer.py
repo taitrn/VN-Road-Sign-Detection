@@ -1,0 +1,206 @@
+"""Pinned Ultralytics trainer: explicit transforms, refinement, and COCO selection."""
+from __future__ import annotations
+
+import math
+import os
+from pathlib import Path
+
+import torch
+import torch.distributed as dist
+from ultralytics.data.dataset import YOLODataset
+from ultralytics.models.yolo.detect.train import DetectionTrainer
+from ultralytics.utils.torch_utils import unwrap_model
+
+from vn_tsd.data.dataset_contract import content_hash
+from vn_tsd.pipelines.yolo.coco_eval import evaluate_model
+from vn_tsd.pipelines.yolo.model import save_checkpoint
+from vn_tsd.pipelines.yolo.refine import install_refinement
+from vn_tsd.utils.io import save_json
+from vn_tsd.utils.io import load_yaml
+
+
+def _explicit_transforms(transform, seen=None):
+    seen = set() if seen is None else seen
+    if id(transform) in seen:
+        return transform
+    seen.add(id(transform))
+    children = getattr(transform, "transforms", None)
+    if isinstance(children, list):
+        transform.transforms = [_explicit_transforms(child, seen) for child in children
+                                if type(child).__name__ != "Albumentations"]
+    before = getattr(transform, "pre_transform", None)
+    if before is not None:
+        _explicit_transforms(before, seen)
+    return transform
+
+
+class ExplicitYOLODataset(YOLODataset):
+    def build_transforms(self, hyp=None):
+        # Also applied when close_mosaic rebuilds the augmentation graph.
+        transforms = _explicit_transforms(super().build_transforms(hyp))
+        self.mosaic_probability = float(getattr(hyp, "mosaic", 0)) if self.augment else 0.0
+        return transforms
+
+
+class KhoaDetectionTrainer(DetectionTrainer):
+    def __init__(self, *, experiment_cfg, cache, context, run_dir, tracking, **kwargs):
+        self.experiment_cfg = experiment_cfg
+        self.shared_cache = cache
+        self.context = context
+        self.run_dir = Path(run_dir)
+        self.tracking = tracking
+        self.coco_best = -math.inf
+        self.best_epoch = None
+        self.best_val = None
+        self.last_coco = None
+        self.history = []
+        self.successful_updates = 0
+        self.skipped_updates = 0
+        self._last_epoch_updates = 0
+        super().__init__(**kwargs)
+        for event, handlers in self.callbacks.items():
+            self.callbacks[event] = [handler for handler in handlers
+                                     if not handler.__module__.startswith("ultralytics.utils.callbacks.wb")]
+        self.add_callback("on_fit_epoch_end", self._record_epoch)
+
+    def _setup_ddp(self):
+        if not dist.is_initialized() or dist.get_backend() != "nccl":
+            raise RuntimeError("The launcher must initialize the NCCL process group")
+        if dist.get_rank() != self.context.rank or dist.get_world_size() != self.context.world:
+            raise RuntimeError("Trainer/launcher process groups differ")
+        self.device = torch.device("cuda", self.context.local_rank)
+        self.accelerator = torch.cuda
+        torch.cuda.set_device(self.context.local_rank)
+
+    def get_dataset(self):
+        # Cache contents were validated before staging. Avoid dataset auto-downloads,
+        # font downloads, and native rewriting of the supplied data.yaml path.
+        path = Path(self.args.data)
+        data = load_yaml(path)
+        root = Path(data["path"])
+        data.update(path=root, channels=3, names=dict(enumerate(self.shared_cache.names)))
+        for split in ("train", "val", "test"):
+            data[split] = str(root / data[split])
+        return data
+
+    def get_model(self, cfg=None, weights=None, verbose=True):
+        model = super().get_model(cfg, weights, verbose)
+        install_refinement(model, self.experiment_cfg["model"]["refine"]["enabled"])
+        return model
+
+    def build_dataset(self, img_path, mode="train", batch=None):
+        stride = max(int(unwrap_model(self.model).stride.max()), 32)
+        return ExplicitYOLODataset(img_path=img_path, imgsz=640, batch_size=batch,
+                                   augment=mode == "train", hyp=self.args, rect=mode == "val",
+                                   cache=False, single_cls=False, stride=stride,
+                                   pad=0.0 if mode == "train" else 0.5,
+                                   prefix=f"{mode}: ", task="detect", classes=None,
+                                   data=self.data, fraction=1.0)
+
+    def get_dataloader(self, dataset_path, batch_size=16, rank=0, mode="train"):
+        if self.args.batch != self.experiment_cfg["train"]["batch_size"]:
+            raise RuntimeError("Automatic batch reduction would invalidate the matched experiment budget")
+        if mode == "val":
+            total = self.experiment_cfg["eval"]["batch_size"]
+            if total % self.context.world:
+                raise ValueError("Global evaluation batch must divide WORLD_SIZE")
+            batch_size = total // self.context.world
+        return super().get_dataloader(dataset_path, batch_size, rank, mode)
+
+    def preprocess_batch(self, batch):
+        batch = super().preprocess_batch(batch)
+        if batch["img"].shape[1:] != (3, 640, 640) or not torch.isfinite(batch["img"]).all():
+            raise ValueError("Invalid input batch")
+        if batch["img"].min() < 0 or batch["img"].max() > 1:
+            raise ValueError("Input normalization must occur exactly once")
+        if self.context.main and not getattr(self, "_drawn_batch", False):
+            from PIL import Image, ImageDraw
+            image = Image.fromarray((batch["img"][0].detach().cpu().permute(1, 2, 0).numpy() * 255).astype("uint8"))
+            draw = ImageDraw.Draw(image)
+            for index, box in enumerate(batch["bboxes"]):
+                if int(batch["batch_idx"][index]) != 0:
+                    continue
+                x, y, w, h = box.detach().cpu().tolist()
+                bounds = [(x-w/2)*640, (y-h/2)*640, (x+w/2)*640, (y+h/2)*640]
+                draw.rectangle(bounds, outline="red", width=2)
+                draw.text(bounds[:2], str(int(batch["cls"][index].item())), fill="white")
+            path = self.run_dir / "figures/train_batch0.jpg"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            image.save(path)
+            self._drawn_batch = True
+        return batch
+
+    def optimizer_step(self):
+        if not torch.isfinite(self.loss).all():
+            raise FloatingPointError("Nonfinite training loss")
+        old_scale = self.scaler.get_scale()
+        super().optimizer_step()
+        if self.scaler.get_scale() >= old_scale:
+            self.successful_updates += 1
+        else:
+            self.skipped_updates += 1
+
+    def validate(self):
+        # Native validation owns distributed loader/EMA collectives and loss diagnostics.
+        native, _ = super().validate()
+        measured = self.context.main_call(lambda: evaluate_model(self.ema.ema, self.shared_cache,
+                                                                 "val", self.experiment_cfg))
+        score = measured["metrics"]["mAP50-95"]
+        if score is None or not math.isfinite(score):
+            raise ValueError("Validation AP is undefined; cannot select a checkpoint")
+        improved = score > self.coco_best
+        if improved:
+            self.coco_best = score
+            self.best_epoch = self.epoch + 1
+            self.best_val = measured
+        self.best_fitness = self.coco_best
+        self.last_coco = measured
+        metrics = dict(native or {})
+        metrics.update({f"coco/{key}": value for key, value in measured["metrics"].items() if value is not None})
+        return metrics, score
+
+    def save_model(self):
+        saved = super().save_model()
+        if self.best_epoch == self.epoch + 1:
+            metadata = dict(resolved_config=self.experiment_cfg,
+                            config_sha256=content_hash(self.experiment_cfg),
+                            dataset=self.shared_cache.identity,
+                            best_epoch=self.best_epoch, best_val=self.best_val["metrics"],
+                            extended=self.best_val["extended"], evaluator=self.best_val["evaluator"],
+                            initialization="publisher-pretrained" if self.experiment_cfg["model"]["pretrained"] else "random-smoke",
+                            supports_training_resume=False)
+            save_checkpoint(self.run_dir / "checkpoints/checkpoint_best.pt", self.ema.ema, metadata)
+        return saved
+
+    def _record_epoch(self, trainer):
+        self.context.phase(lambda: self._write_epoch())
+
+    def _write_epoch(self):
+        if not self.context.main or self.last_coco is None or len(self.history) >= self.epoch + 1:
+            return
+        if self.successful_updates <= self._last_epoch_updates:
+            raise RuntimeError("Epoch completed without a successful optimizer update")
+        self._last_epoch_updates = self.successful_updates
+        from vn_tsd.runtime.train_log import history_row, log_epoch
+        train_loss = float(sum(self.tloss.values()))
+        loss_values = [float(value) for key, value in self.metrics.items()
+                       if str(key).startswith("val/") and "loss" in str(key)]
+        if not loss_values:
+            raise ValueError("Native validation did not expose loss diagnostics")
+        val_loss = sum(loss_values)
+        learning_rate = float(next(iter(self.lr.values())))
+        row = history_row(self.epoch + 1, train_loss, val_loss, self.last_coco["metrics"], learning_rate)
+        row.update(is_best=self.best_epoch == self.epoch + 1,
+                   patience_count=self.epoch + 1 - self.best_epoch,
+                   extended=self.last_coco["extended"], successful_updates=self.successful_updates,
+                   amp_skipped_updates=self.skipped_updates,
+                   mosaic_active=bool(getattr(self.train_loader.dataset, "mosaic_probability", 0) > 0))
+        self.history.append(row)
+        save_json(self.history, self.run_dir / "history.json")
+        log_epoch(self.epoch + 1, self.epochs, train_loss, val_loss, self.last_coco["metrics"],
+                  learning_rate, is_best=row["is_best"])
+        self.tracking.log(row)
+
+    def final_eval(self):
+        # Own best checkpoint already has validation scores; test is an explicit outer phase.
+        return None

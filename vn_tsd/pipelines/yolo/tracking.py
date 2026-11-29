@@ -1,0 +1,40 @@
+"""Explicit, rank-zero W&B tracking without native duplicate integrations."""
+from __future__ import annotations
+import os
+from vn_tsd.utils.io import save_json
+
+
+class Tracking:
+    def __init__(self, cfg, run_dir, main):
+        self.cfg, self.run_dir, self.main = cfg, run_dir, main
+        self.run = None
+
+    def start(self):
+        if not self.main or not self.cfg["train"]["require_wandb"]:
+            return
+        if os.environ.get("WANDB_MODE", "online") != "online":
+            raise ValueError("Required W&B tracking cannot use offline/disabled mode")
+        import wandb
+        if wandb.run is not None:
+            raise RuntimeError("Finish the existing W&B run before starting an experiment")
+        project = self.cfg["project"]
+        host = project.get("wandb_base_url", "https://api.forge.coreweave.com").rstrip("/")
+        if host == "https://forge.coreweave.com":
+            host = "https://api.forge.coreweave.com"
+        self.run = wandb.init(entity=project["wandb_entity"], project=project["wandb_project"],
+                              name=self.cfg["train"]["run_name"], config=self.cfg,
+                              dir=str(self.run_dir), mode="online", settings=wandb.Settings(base_url=host))
+        save_json(dict(id=self.run.id, url=self.run.url, api_base_url=host), self.run_dir / "wandb_run.json")
+
+    def log(self, row):
+        if self.run is not None:
+            payload = {key: row[key] for key in ("epoch", "train_loss", "val_loss", "lr", "is_best", "patience_count")}
+            payload.update({f"val/{key}": row[key] for key in ("mAP50-95", "mAP50", "mAP75", "AR100")
+                            if row.get(key) is not None})
+            payload.update({f"val/{key}": value for key, value in row["extended"].items() if value is not None})
+            self.run.log(payload, step=row["epoch"])
+
+    def finish(self, success):
+        if self.run is not None:
+            self.run.finish(exit_code=0 if success else 1)
+            self.run = None

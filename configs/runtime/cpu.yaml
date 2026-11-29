@@ -1,0 +1,6 @@
+runtime: cpu-smoke
+device: cpu
+num_workers: 0
+pin_memory: false
+gpus: 0
+mixed_precision: false

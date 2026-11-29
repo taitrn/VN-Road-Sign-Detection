@@ -1,0 +1,76 @@
+import copy
+from types import SimpleNamespace
+import pytest
+from PIL import Image
+
+torch = pytest.importorskip("torch")
+pytest.importorskip("ultralytics")
+from vn_tsd.pipelines.yolo.refine import HighResolutionRefine, install_refinement
+from vn_tsd.pipelines.yolo.predict import letterbox, original_box
+
+
+def test_identity_gradients_and_cost():
+    layer = HighResolutionRefine(torch.nn.Identity())
+    assert sum(p.numel() for p in layer.parameters()) == 35073
+    feature = torch.randn(2, 256, 8, 8)
+    assert torch.equal(feature, layer(feature))
+    optimizer = torch.optim.SGD(layer.parameters(), lr=0.1)
+    layer(feature).square().mean().backward()
+    assert layer.alpha.grad.abs() > 0
+    assert all(torch.count_nonzero(p.grad) == 0 for p in layer.branch.parameters())
+    optimizer.step()
+    optimizer.zero_grad()
+    layer(feature).square().mean().backward()
+    assert all(p.grad.abs().sum() > 0 for p in layer.branch.parameters())
+
+
+def test_install_preserves_graph_rng_and_common_weights():
+    from ultralytics.nn.tasks import DetectionModel
+    model = DetectionModel("yolo26m.yaml", nc=52, verbose=False)
+    old = model.model[16]
+    state = torch.get_rng_state().clone()
+    install_refinement(model, True)
+    assert torch.equal(torch.get_rng_state(), state)
+    assert model.model[16].base is old
+    assert model.model[16].i == 16 and model.model[-1].f == [16, 19, 22]
+
+
+def test_trainer_rebuild_preserves_loaded_backbone(cache_cfg):
+    from ultralytics.nn.tasks import DetectionModel
+    from vn_tsd.pipelines.yolo.trainer import KhoaDetectionTrainer
+    source = DetectionModel("yolo26m.yaml", nc=80, verbose=False)
+    trainer = object.__new__(KhoaDetectionTrainer)
+    trainer.args = SimpleNamespace(cls_remap=True)
+    trainer.data = {"nc": 52, "channels": 3, "names": dict(enumerate(str(i) for i in range(52)))}
+    trainer.experiment_cfg = {"model": {"refine": {"enabled": True}}}
+    rebuilt = trainer.get_model(cfg=source.yaml, weights=source, verbose=False)
+    assert torch.equal(rebuilt.model[0].conv.weight, source.model[0].conv.weight)
+    assert torch.equal(rebuilt.model[16].base.cv2.conv.weight, source.model[16].cv2.conv.weight)
+    assert isinstance(rebuilt.model[16], HighResolutionRefine) and rebuilt.model[-1].nc == 52
+
+
+@pytest.mark.parametrize("size", [(1280, 720), (720, 1280), (641, 479)])
+def test_original_coordinate_roundtrip(size):
+    _, scale, pad, actual_size = letterbox(Image.new("RGB", size))
+    original = [10, 20, size[0]-10, size[1]-20]
+    mapped = [original[0]*scale+pad[0], original[1]*scale+pad[1],
+              original[2]*scale+pad[0], original[3]*scale+pad[1]]
+    assert original_box(mapped, scale, pad, actual_size) == pytest.approx(original)
+
+
+def test_inference_uses_saved_postprocessing_and_original_coordinates(tmp_path, monkeypatch):
+    from vn_tsd.pipelines.yolo import model as model_module, predict as prediction
+    checkpoint = tmp_path / "fixture.pt"
+    checkpoint.write_bytes(b"fixture")
+    metadata = dict(resolved_config={"model": {"nms_thresh": 0.8, "detections_per_img": 7}})
+    monkeypatch.setattr(model_module, "load_checkpoint", lambda *args, **kwargs: (object(), metadata))
+    captured = {}
+    def detector(model, images, **kwargs):
+        captured.update(kwargs)
+        assert images[0].size == (640, 640)
+        assert images[0].getpixel((0, 0)) == (114, 114, 114)
+        return [[dict(xyxy=[150, 240, 250, 340], label=3, score=0.9)]]
+    monkeypatch.setattr(prediction, "predict_batch", detector)
+    result = prediction.predict_image(Image.new("RGB", (1280, 720)), checkpoint)
+    assert captured == dict(conf=0.25, iou=0.8, max_det=7)
+    assert result["boxes"][0]["xyxy"] == [300, 200, 500, 400]
