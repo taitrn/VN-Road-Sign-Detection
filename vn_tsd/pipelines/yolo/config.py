@@ -70,11 +70,9 @@ def validate_config(cfg: dict) -> dict:
     evaluation = cfg.setdefault("eval", {})
     _number(evaluation.get("batch_size", 16), "eval.batch_size", 1, integer=True)
     evaluation.setdefault("batch_size", 16)
-    evaluation.setdefault("auto_eval_test", False)
+    evaluation.setdefault("auto_eval_test", True)
     if not isinstance(evaluation["auto_eval_test"], bool):
         raise ValueError("eval.auto_eval_test must be boolean")
-    if evaluation["auto_eval_test"]:
-        raise ValueError("YOLO test evaluation is an explicit post-lock step; set eval.auto_eval_test=false")
     runtime = cfg.setdefault("runtime_cfg", {})
     if runtime.get("device", "cuda") not in ("cpu", "cuda"):
         raise ValueError("runtime_cfg.device must be cpu or cuda")

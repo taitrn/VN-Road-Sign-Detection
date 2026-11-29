@@ -53,21 +53,22 @@ python -m tools.run_train --pipeline yolo26m --runtime configs/runtime/cpu.yaml 
 
 This still processes the supplied dataset; integration fixtures are faster. Set `runtime_cfg.yolo_pretrained` in an override to use an already downloaded publisher checkpoint. Fine-tuned team weights are rejected as ablation initialization.
 
+Following `TEAM_CHECKLIST.md`, training automatically evaluates the validation-selected best checkpoint on test, logs the test metrics to the same W&B run, and then writes `run.zip`. The default comes from `configs/shared.yaml`. An explicit `eval.auto_eval_test: false` override can skip this step for a diagnostic run. Test scores never select checkpoints or control early stopping.
+
 ## Evaluate, predict, and hand off
 
 ```bash
 python -m tools.run_eval --pipeline yolo26m --run-dir outputs/yolo26m/refine_on_s42 --split val --device cpu
-python -m tools.lock_protocol --run-dir outputs/yolo26m/refine_on_s42 --note "Design and seed selection frozen using validation"
 python -m tools.run_eval --pipeline yolo26m --run-dir outputs/yolo26m/refine_on_s42 --split test --device cpu
 python -m tools.run_predict --checkpoint outputs/yolo26m/refine_on_s42/checkpoints/checkpoint_best.pt --image /path/to/image.jpg --output outputs/prediction.json
 python -m tools.pack_outputs --run-dir outputs/yolo26m/refine_on_s42
 ```
 
-Evaluation verifies saved split/class identities; `--data-root` permits relocation without changing content. Test evaluation requires a matching protocol lock and never runs automatically with the YOLO defaults. The supplied IPCV test set was previously exposed during tuning: disclose this limitation; a lock does not make it a blind holdout.
+Evaluation verifies saved split/class identities; `--data-root` permits relocation without changing content. Standalone evaluation defaults to the saved `eval.split` (test). No protocol lock is required. `tools.lock_protocol --run-dir RUN --note "..."` remains available as an optional audit record; an existing lock must match the saved experiment. The supplied IPCV test set was previously exposed during tuning: disclose this limitation; a lock does not make it a blind holdout.
 
 Predictions contain real model outputs in original-image pixel coordinates. The team inference checkpoint contains tensor state and primitive metadata, loaded with `weights_only=True`; it is not a native Ultralytics resume checkpoint. Use the same pinned package/code to reconstruct refinement. Native `best.pt`/`last.pt` are diagnostics; hand off `checkpoints/checkpoint_best.pt` selected by the shared COCO metric.
 
-Run artifacts include resolved/effective configuration, provenance, dataset identities, epoch history, checkpoint, first augmented batch drawing, validation metrics/predictions, and optional test results. `run.zip` excludes the staged dataset, framework caches, W&B internals, and environment files. Repack after final evaluation. Preserve failed-run diagnostics and never overwrite an existing experiment.
+Run artifacts include resolved/effective configuration, provenance, dataset identities, epoch history, checkpoint, first augmented batch drawing, and validation/test metrics and predictions. Automatic test evaluation finishes before packaging; evaluation failure marks the run failed and prevents packaging. `run.zip` excludes the staged dataset, framework caches, W&B internals, and environment files. Repack after any later standalone evaluation. Preserve failed-run diagnostics and never overwrite an existing experiment.
 
 Measure latency with `python -m tools.benchmark_yolo --checkpoint RUN/checkpoints/checkpoint_best.pt --image VALIDATION_IMAGE --device cuda --output RUN/latency.json`. Defaults are 20 warmup and 100 measured iterations with CUDA synchronization. Use identical precision and postprocessing for paired comparisons; record CPU and T4 results separately.
 

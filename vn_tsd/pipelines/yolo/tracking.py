@@ -34,6 +34,12 @@ class Tracking:
             payload.update({f"val/{key}": value for key, value in row["extended"].items() if value is not None})
             self.run.log(payload, step=row["epoch"])
 
+    def log_evaluation(self, split, result):
+        if self.run is not None:
+            payload = {f"{split}/{key}": value for key, value in result["metrics"].items() if value is not None}
+            payload.update({f"{split}/{key}": value for key, value in result["extended"].items() if value is not None})
+            self.run.log(payload)
+
     def finish(self, success):
         if self.run is not None:
             self.run.finish(exit_code=0 if success else 1)

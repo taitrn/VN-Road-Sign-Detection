@@ -79,3 +79,12 @@ def test_tracking_failure_cannot_be_silently_disabled(cache_cfg, tmp_path, monke
     monkeypatch.setenv("WANDB_MODE", "offline")
     with pytest.raises(ValueError, match="cannot use"):
         Tracking(cfg, tmp_path, True).start()
+
+
+def test_final_test_metrics_are_logged_without_missing_values(cache_cfg, tmp_path):
+    payloads = []
+    tracking = Tracking(validate_config(cache_cfg), tmp_path, True)
+    tracking.run = SimpleNamespace(log=payloads.append)
+    tracking.log_evaluation("test", dict(metrics={"mAP50-95": 0.4, "AR100": None},
+                                         extended={"AP_small": 0.2, "AR100_small": None}))
+    assert payloads == [{"test/mAP50-95": 0.4, "test/AP_small": 0.2}]

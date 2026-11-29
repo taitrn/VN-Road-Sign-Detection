@@ -123,12 +123,21 @@ class YOLOPipeline(BasePipeline):
             def finalize():
                 checkpoint = self.run_dir / "checkpoints/checkpoint_best.pt"
                 result = self.evaluate(split="val", data_root=cache.root)
-                metrics = dict(status="completed", pipeline=self.name, primary_metric="mAP50-95",
+                metrics = dict(status="finalizing", pipeline=self.name, primary_metric="mAP50-95",
                                best_epoch=trainer.best_epoch, val=result["metrics"], extended=result["extended"],
                                checkpoint_sha256=file_hash(checkpoint),
                                initialization="publisher-pretrained" if self.cfg["model"]["pretrained"] else "random-smoke",
                                test_status="not_run", successful_updates=trainer.successful_updates,
                                amp_skipped_updates=trainer.skipped_updates)
+                save_json(metrics, self.run_dir / "metrics.json")
+                if self.cfg["eval"]["auto_eval_test"]:
+                    metrics["test_status"] = "running"
+                    save_json(metrics, self.run_dir / "metrics.json")
+                    tested = self.evaluate(split="test", data_root=cache.root)
+                    metrics.update(test_status="completed", test=tested["metrics"],
+                                   test_extended=tested["extended"])
+                    tracking.log_evaluation("test", tested)
+                metrics["status"] = "completed"
                 save_json(metrics, self.run_dir / "metrics.json")
                 save_json(dict(pipeline=self.name, seed=self.cfg["seed"], best_epoch=trainer.best_epoch,
                                config_sha256=content_hash(self.cfg), checkpoint_sha256=metrics["checkpoint_sha256"],
@@ -160,6 +169,8 @@ class YOLOPipeline(BasePipeline):
                 if metrics_path.is_file():
                     saved = json.loads(metrics_path.read_text(encoding="utf-8"))
                     saved["status"] = "failed"
+                    if saved.get("test_status") == "running":
+                        saved["test_status"] = "failed"
                     save_json(saved, metrics_path)
             raise
         finally:
@@ -187,8 +198,10 @@ class YOLOPipeline(BasePipeline):
                 or cache.identity["splits"][split]["sha256"] != saved_identity["splits"][split]["sha256"]):
             raise ValueError("Evaluation data differs from the checkpoint's saved split/class identity")
         if split == "test":
-            verify_test_lock(Path(self.run_dir) / "protocol.json", metadata["config_sha256"],
-                             saved_identity["splits"]["test"]["sha256"], file_hash(checkpoint))
+            protocol = Path(self.run_dir) / "protocol.json"
+            if protocol.exists():
+                verify_test_lock(protocol, metadata["config_sha256"],
+                                 saved_identity["splits"]["test"]["sha256"], file_hash(checkpoint))
         measured = evaluate_model(model, cache, split, cfg)
         measured["checkpoint_sha256"] = file_hash(checkpoint)
         predictions = measured.pop("predictions")

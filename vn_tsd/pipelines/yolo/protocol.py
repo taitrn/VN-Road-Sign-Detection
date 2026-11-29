@@ -1,4 +1,4 @@
-"""Explicit protocol locks protect test evaluation from accidental tuning."""
+"""Optional protocol records; existing locks enforce experiment identity."""
 from __future__ import annotations
 import json
 from pathlib import Path

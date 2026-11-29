@@ -203,5 +203,5 @@ class KhoaDetectionTrainer(DetectionTrainer):
         self.tracking.log(row)
 
     def final_eval(self):
-        # Own best checkpoint already has validation scores; test is an explicit outer phase.
+        # The outer pipeline evaluates its validation-selected checkpoint on test.
         return None

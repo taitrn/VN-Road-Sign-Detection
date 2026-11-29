@@ -7,6 +7,8 @@ from vn_tsd.data.dataset_contract import load_cache, parse_labels, stage_trainin
 from vn_tsd.pipelines.yolo.config import validate_config
 from vn_tsd.pipelines.yolo.train import training_arguments
 from vn_tsd.runtime.pack import zip_run_dir
+from vn_tsd.config.resolve import resolve_config
+from vn_tsd.utils.io import load_yaml
 
 
 def test_cache_is_read_only_relocatable_and_retains_negatives(cache_cfg, tmp_path):
@@ -58,10 +60,31 @@ def test_online_gate_and_matched_budget(cache_cfg, tmp_path):
         training_arguments(validate_config(cache_cfg), "data.yaml", tmp_path, 3)
 
 
-def test_automatic_test_and_serialized_secrets_are_rejected(cache_cfg):
+def test_checklist_defaults_inherit_shared_budget_and_map_all_online_ops(cache_cfg, tmp_path):
+    root = Path(__file__).resolve().parents[1]
+    shared = load_yaml(root / "configs/shared.yaml")
+    cfg = resolve_config(root / "configs/pipelines/yolo26m.yaml", root / "configs/shared.yaml",
+                         overrides=dict(data=dict(root=cache_cfg["data"]["root"]),
+                                        online_preprocess=dict(enabled=True, mosaic=True, mixup=True, color_jitter=True)))
+    cfg = validate_config(cfg)
+    args = training_arguments(cfg, "data.yaml", tmp_path, 2)
+    assert args["batch"] == shared["train"]["batch_size"]
+    assert cfg["eval"]["batch_size"] == shared["eval"]["batch_size"]
+    assert args["patience"] == shared["train"]["early_stopping_patience"]
+    assert cfg["eval"]["auto_eval_test"] == shared["eval"]["auto_eval_test"] is True
+    assert args["freeze"] == 0 and args["warmup_epochs"] > 0
+    assert (args["mosaic"], args["mixup"], args["translate"], args["scale"]) == (1.0, 0.1, 0.1, 0.1)
+    assert (args["hsv_h"], args["hsv_s"], args["hsv_v"]) == (0.015, 0.7, 0.4)
+    assert args["fliplr"] == args["flipud"] == 0
+
+
+def test_automatic_test_follows_shared_setting_and_secrets_are_rejected(cache_cfg):
     cfg = copy.deepcopy(cache_cfg)
-    cfg["eval"]["auto_eval_test"] = True
-    with pytest.raises(ValueError, match="explicit post-lock"):
+    assert validate_config(cfg)["eval"]["auto_eval_test"] is True
+    cfg["eval"]["auto_eval_test"] = False
+    assert validate_config(cfg)["eval"]["auto_eval_test"] is False
+    cfg["eval"]["auto_eval_test"] = "true"
+    with pytest.raises(ValueError, match="must be boolean"):
         validate_config(cfg)
     cfg = copy.deepcopy(cache_cfg)
     cfg["project"]["api_key"] = "fixture"

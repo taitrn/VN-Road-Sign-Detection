@@ -29,9 +29,6 @@ train:
   cls_pw: 0.0
   primary_metric: mAP50-95
 
-eval:
-  auto_eval_test: false
-
 online_preprocess:
   enabled: false
   letterbox: true
