@@ -15,7 +15,8 @@ from pathlib import Path
 
 from vn_tsd.data.dataset_contract import content_hash, file_hash, load_cache
 from vn_tsd.utils.io import load_yaml, save_json
-from vn_tsd.pipelines.yolo.progress import Progress, message, reported, run_streamed
+from vn_tsd.pipelines.yolo.progress import Progress, message, reported
+from vn_tsd.pipelines.yolo.diagnostics import diagnostic_zip, run_logged, write_failure
 
 EXPERIMENTS = ("yolo_baseline_off", "yolo_baseline_on", "yolo_refine_off", "yolo_refine_on")
 ABLATION_SEEDS = (42, 7, 21)
@@ -129,10 +130,16 @@ def _launch_item(item, cohort, root, *, recover):
                    "-m", "tools.run_train", "--pipeline", "yolo26m", "--runtime", "configs/runtime/kaggle.yaml",
                    "--overrides", str(overrides_path.resolve()), "--run-dir", str(run.resolve())]
         message(f"Launching: {experiment} seed={cfg['seed']} {run}")
-        run_streamed(command, check=True, label=f"Train {experiment} seed={cfg['seed']}")
-        verified = inspect_run(run)
-        if verified["state"] != "completed":
-            raise RuntimeError(f"Training command exited without verified completion: {verified}")
+        console = run.parent / "_logs" / f"{run.name}.log"
+        try:
+            run_logged(command, console, check=True, label=f"Train {experiment} seed={cfg['seed']}")
+            verified = inspect_run(run)
+            if verified["state"] != "completed":
+                raise RuntimeError(f"Training command exited without verified completion: {verified}")
+        except BaseException:
+            write_failure(run, "launcher")
+            diagnostic_zip(run.parent / f"diagnostic_{run.name}.zip", [run], [overrides_path, console])
+            raise
         return "completed"
 
 

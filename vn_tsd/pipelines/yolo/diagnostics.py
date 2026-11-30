@@ -1,0 +1,152 @@
+"""Local, streaming smoke evidence; diagnostic archives are never model handoffs."""
+from __future__ import annotations
+
+import base64
+import hashlib
+import importlib.metadata
+import inspect
+import json
+import math
+import os
+import platform
+import sys
+import traceback
+import zipfile
+from pathlib import Path
+
+from vn_tsd.data.dataset_contract import file_hash
+from vn_tsd.pipelines.yolo.progress import Progress, message, run_streamed
+
+
+def number(value):
+    value = float(value)
+    return value if math.isfinite(value) else str(value)
+
+
+def append_event(run, rank, event, **fields):
+    path = Path(run) / "logs" / f"optimizer_rank{rank}.jsonl"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a", encoding="utf-8") as stream:
+        stream.write(json.dumps(dict(event=event, rank=rank, **fields), allow_nan=False) + "\n")
+        stream.flush()
+
+
+def gradient_summary(model):
+    import torch
+    pairs = [(name, param.grad) for name, param in model.named_parameters() if param.grad is not None]
+    finite = torch.stack([torch.isfinite(grad).all() for _, grad in pairs]).cpu().tolist() if pairs else []
+    bad = [name for (name, _), valid in zip(pairs, finite) if not valid]
+    gates = {name: number(grad.detach().float().item()) for name, grad in pairs
+             if name == "alpha" or name.endswith(".alpha")}
+    return dict(gradient_tensors=len(pairs), nonfinite_tensors=len(bad),
+                nonfinite_names=bad[:20], nonfinite_names_truncated=len(bad) > 20, refinement_gate_gradients=gates)
+
+
+def augmentation_graph(transform, seen=None):
+    seen = set() if seen is None else seen
+    name = type(transform).__name__
+    if name == "Albumentations":
+        raise RuntimeError("Unexpected Albumentations in explicit YOLO augmentation graph")
+    if id(transform) in seen:
+        return dict(type=name, reused=True)
+    seen.add(id(transform))
+    result = dict(type=name)
+    for key in ("p", "degrees", "translate", "scale", "hgain", "sgain", "vgain"):
+        value = getattr(transform, key, None)
+        if isinstance(value, (int, float, bool)):
+            result[key] = value
+    result["children"] = [augmentation_graph(child, seen) for child in getattr(transform, "transforms", [])]
+    if getattr(transform, "pre_transform", None) is not None:
+        result["pre_transform"] = augmentation_graph(transform.pre_transform, seen)
+    return result
+
+
+def upstream_identity():
+    from ultralytics.engine.trainer import BaseTrainer
+    path = Path(inspect.getfile(BaseTrainer))
+    digest = hashlib.sha256(path.read_bytes()).digest()
+    wheel_hash = next((f.hash.value for f in importlib.metadata.files("ultralytics")
+                       if f.as_posix() == "ultralytics/engine/trainer.py" and f.hash), None)
+    return dict(version=importlib.metadata.version("ultralytics"), trainer_sha256=digest.hex(),
+                matches_installed_wheel_record=(base64.urlsafe_b64encode(digest).decode().rstrip("=") == wheel_hash)
+                if wheel_hash else None)
+
+
+def runtime_details(trainer):
+    import torch
+    return dict(python=platform.python_version(), torch=torch.__version__, cuda=torch.version.cuda,
+                cudnn=torch.backends.cudnn.version(), upstream=upstream_identity(),
+                rank=trainer.context.rank, local_rank=trainer.context.local_rank, world=trainer.context.world,
+                device=str(trainer.device), seed=trainer.experiment_cfg["seed"],
+                requested_amp=trainer.args.amp, effective_amp=bool(trainer.amp),
+                scaler=type(trainer.scaler).__name__, scaler_enabled=trainer.scaler.is_enabled(),
+                initial_scale=number(trainer.scaler.get_scale()), optimizer=type(trainer.optimizer).__name__,
+                fused=[group.get("fused", False) for group in trainer.optimizer.param_groups],
+                nominal_accumulation=trainer.accumulate, batches_per_epoch=len(trainer.train_loader),
+                warmup_iterations=trainer._get_warmup_iterations(len(trainer.train_loader)),
+                warmup_epochs_requested=trainer.args.warmup_epochs, close_mosaic=trainer.args.close_mosaic,
+                graph=augmentation_graph(trainer.train_loader.dataset.transforms))
+
+
+def save_upstream_sources(run):
+    """Capture the runtime's real implementations, including Kaggle's torch version."""
+    from ultralytics.engine.trainer import BaseTrainer
+    import torch
+    for label, obj in (("trainer", BaseTrainer), ("grad_scaler", torch.amp.GradScaler),
+                       ("adamw", torch.optim.AdamW), ("adam", torch.optim.Adam)):
+        source = Path(inspect.getfile(obj))
+        target = Path(run) / "logs" / f"upstream_{label}.txt"
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(source.read_bytes())
+
+
+def write_failure(run, rank):
+    text = traceback.format_exc()
+    key = os.environ.get("WANDB_API_KEY")
+    if key:
+        text = text.replace(key, "[REDACTED]")
+    path = Path(run) / "logs" / f"traceback_rank{rank}.txt"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+
+
+def run_logged(command, log_path, **kwargs):
+    """Keep notebook streaming while teeing raw CR frames to disk, never RAM."""
+    path = Path(log_path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    notebook = sys.stdout
+    with path.open("w", encoding="utf-8", newline="") as log:
+        class Tee:
+            def write(self, text):
+                log.write(text)
+                return notebook.write(text)
+            def flush(self):
+                log.flush()
+                notebook.flush()
+        return run_streamed(command, stream=Tee(), **kwargs)
+
+
+def diagnostic_zip(destination, runs, reports=()):
+    """Whitelist evidence, excluding dataset staging, weights, credentials and W&B stores."""
+    destination = Path(destination)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    files = []
+    for index, run in enumerate(map(Path, runs)):
+        for name in ("experiment.json", "resolved_config.yaml", "effective_config.json", "provenance.json",
+                     "dataset_identity.json", "failure.json", "history.json"):
+            files.append((run / name, f"runs/{index:03}_{run.name}/{name}"))
+        for path in sorted((run / "logs").glob("*")):
+            if path.suffix in (".json", ".jsonl", ".txt", ".log"):
+                files.append((path, f"runs/{index:03}_{run.name}/logs/{path.name}"))
+    files.extend((Path(p), f"reports/{index:03}_{Path(p).name}") for index, p in enumerate(reports))
+    manifest = {}
+    with Progress("Package diagnostic evidence"), zipfile.ZipFile(destination, "x", zipfile.ZIP_DEFLATED) as archive:
+        for path, name in files:
+            if path.is_file() and not path.is_symlink():
+                archive.write(path, name)
+                manifest[name] = dict(sha256=file_hash(path), bytes=path.stat().st_size)
+        archive.writestr("diagnostic_manifest.json", json.dumps(dict(
+            purpose="diagnostic-only; not a valid checkpoint handoff", files=manifest), indent=2))
+    destination.with_suffix(".zip.sha256").write_text(f"{file_hash(destination)}  {destination.name}\n", encoding="utf-8")
+    message(f"Diagnostic ZIP: {destination}")
+    return destination

@@ -147,7 +147,7 @@ def test_matrix_resolves_shared_budget_and_rejects_changed_inputs(cache_cfg, tmp
     assert plan[0]["cfg"]["train"]["batch_size"] == 8
     assert plan[0]["cfg"]["eval"]["batch_size"] == 16
     calls = []
-    monkeypatch.setattr(experiments, "run_streamed", lambda command, **kw: calls.append(command))
+    monkeypatch.setattr(experiments, "run_logged", lambda command, log_path, **kw: calls.append(command))
     monkeypatch.setattr(experiments, "discover_runs", lambda root: [])
     monkeypatch.setattr(experiments, "inspect_run", lambda run: {"state": "completed"})
     experiments.launch_matrix(plan, cohort, tmp_path / "runs")

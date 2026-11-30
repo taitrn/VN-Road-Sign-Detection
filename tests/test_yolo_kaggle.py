@@ -257,7 +257,7 @@ def test_smoke_is_isolated_and_never_classified_as_science(workflow, cache_cfg, 
     cfg["train"]["epochs"] = 50
     workflow.plan = [dict(experiment="yolo_refine_on", cfg=cfg, overrides=dict(data=dict(root=cfg["data"]["root"]))) ]
     commands = []
-    monkeypatch.setattr(kaggle, "run_streamed", lambda command, **kw: commands.append(command))
+    monkeypatch.setattr(kaggle, "run_logged", lambda command, log_path, **kw: commands.append(command))
     monkeypatch.setattr(kaggle, "inspect_run", lambda run: dict(state="completed"))
     result = workflow.execute()
     assert result["status"] == "completed" and result["scientific_result"] is False
@@ -268,7 +268,8 @@ def test_smoke_is_isolated_and_never_classified_as_science(workflow, cache_cfg, 
     override = Path(commands[0][commands[0].index("--overrides")+1])
     from vn_tsd.utils.io import load_yaml
     effective = load_yaml(override)
-    assert effective["train"] == dict(epochs=1)
+    assert effective["train"] == dict(epochs=1, amp=True, close_mosaic=0)
+    assert effective["runtime_cfg"]["yolo_diagnostics"] is True
     assert Path(effective["data"]["root"]) != workflow.cache.root
     assert workflow.matching() == []
 
@@ -409,3 +410,64 @@ def test_runtime_reports_memory_and_rejects_non_t4_environment(monkeypatch):
     cuda.device_count, cuda.is_available = lambda: 2, lambda: True
     result = kaggle.runtime_report()
     assert result["gpus"][0]["free_bytes"] == 8_000 and result["gpus"][1]["total_bytes"] == 16_000
+
+
+def test_diagnostic_matrix_continues_after_failure_and_exports_evidence(workflow, cache_cfg, monkeypatch):
+    import zipfile
+    from vn_tsd.utils.io import load_yaml, save_json
+    workflow.mode = 'diagnostic_smoke'
+    cfg = copy.deepcopy(cache_cfg)
+    cfg['train']['epochs'] = 50
+    cfg['seed'] = 7
+    cfg['online_preprocess']['enabled'] = True
+    workflow.plan = [dict(experiment='yolo_refine_on', cfg=cfg, overrides=dict(seed=7))]
+    workflow.settings.update(smoke_epochs=2, smoke_images_per_split=32,
+                             smoke_precisions=['fp32', 'amp'], smoke_variants=['baseline', 'refine'])
+    calls = []
+    before = {p: file_hash(p) for p in workflow.cache.root.rglob('*') if p.is_file()}
+    def launch(command, console, **kwargs):
+        run = Path(command[command.index('--run-dir')+1])
+        assert not (run/'logs').exists(), 'Launcher output must not invalidate the fresh-run claim'
+        overrides = load_yaml(command[command.index('--overrides')+1])
+        assert overrides['train']['close_mosaic'] == 0 and overrides['train']['epochs'] == 2
+        assert overrides['seed'] == 7
+        amp = overrides['train']['amp']
+        refine = overrides['model']['refine']['enabled']
+        calls.append((amp, refine, run))
+        console.write_text('native bar 1/4\r4/4\nfixture console\n')
+        save_json(overrides, run/'resolved_config.yaml')
+        save_json({'python':'fixture', 'torch':'fixture'}, run/'logs/runtime_rank0.json')
+        (run/'logs/optimizer_rank1.jsonl').write_text('{"event":"optimizer","updates":0}\n')
+        (run/'.env').write_text('must not export')
+        (run/'checkpoints').mkdir()
+        (run/'checkpoints/checkpoint_best.pt').write_bytes(b'must not export in diagnostic ZIP')
+        if amp and refine:
+            raise subprocess.CalledProcessError(1, command)
+    monkeypatch.setattr(kaggle, 'run_logged', launch)
+    monkeypatch.setattr(kaggle, 'inspect_run', lambda run: dict(state='completed'))
+    result = workflow.execute()
+    assert result['status'] == 'failed' and result['scientific_result'] is False
+    assert [(a,r) for a,r,_ in calls] == [(False,False),(False,True),(True,False),(True,True)]
+    assert len({run for _,_,run in calls}) == 4
+    assert cfg['train']['epochs'] == 50 and cfg['train']['close_mosaic'] == 10
+    for attempt in result['attempts']:
+        archive = Path(attempt['diagnostic_zip'])
+        assert archive.is_file() and archive.with_suffix('.zip.sha256').is_file()
+        with zipfile.ZipFile(archive) as stream:
+            assert stream.testzip() is None
+            names = stream.namelist()
+            assert any(n.endswith('_console.log') for n in names)
+            assert any(n.endswith('/optimizer_rank1.jsonl') for n in names)
+            assert any(n.endswith('/runtime_rank0.json') for n in names)
+            assert not any(n.endswith(('.pt','.env','.zip')) or '/cache/' in n for n in names)
+            if attempt['status'] == 'failed':
+                assert any(n.endswith('/traceback_ranklauncher.txt') for n in names)
+    assert before == {p: file_hash(p) for p in before}
+    assert workflow.export()['status'] == 'completed'  # Failed smoke evidence remains downloadable.
+
+
+def test_diagnostic_settings_are_available_in_first_cell():
+    settings = configuration()['SETTINGS']
+    assert settings['smoke_precision'] in ('fp32','amp')
+    assert settings['smoke_precisions'] == ['fp32','amp']
+    assert settings['smoke_variants'] == ['baseline','refine']

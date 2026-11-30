@@ -88,6 +88,7 @@ def test_foreign_checkout_and_nonbranch_revision_rejected(tmp_path, monkeypatch)
         yolo_source.checkout_source(tmp_path)
     monkeypatch.setattr(yolo_source, "_git", lambda p, *a: yolo_source.REPOSITORY_URL if a[0] == "remote" else "" if a[0] == "status" else sha)
     monkeypatch.setattr(subprocess, "run", lambda *a, **kw: SimpleNamespace(returncode=1))
+    monkeypatch.setattr(yolo_source, "run_streamed", lambda *a, **kw: None)
     with pytest.raises(ValueError, match="not in the cached"):
         yolo_source.checkout_source(tmp_path, commit=sha)
 
@@ -107,3 +108,45 @@ def test_notebook_clean_compiles_and_uses_cli_helpers():
                      "KaggleWorkflow", "workflow.pretrained()", "workflow.tracking()", "workflow.execute()"):
         assert expected in source
     assert "git push" not in source and "torch.nn" not in source
+
+
+def test_clean_checkout_fetches_missing_pin_without_replacing_dirty_files(tmp_path):
+    def git(path, *args):
+        return subprocess.check_output(['git','-C',str(path),*args], text=True, stderr=subprocess.STDOUT).strip()
+    source, checkout = tmp_path/'upstream', tmp_path/'checkout'
+    source.mkdir()
+    git(source,'init','-b','yolo')
+    git(source,'config','user.name','Fixture')
+    git(source,'config','user.email','fixture@example.invalid')
+    (source/'code.py').write_text('value = 1\n')
+    git(source,'add','code.py')
+    git(source,'commit','-m','fixture initial')
+    first = yolo_source.checkout_source(checkout,url=source.as_posix())['commit']
+    (source/'code.py').write_text('value = 2\n')
+    git(source,'add','code.py')
+    git(source,'commit','-m','fixture next')
+    second = git(source,'rev-parse','HEAD')
+    assert second != first
+    result = yolo_source.checkout_source(checkout,url=source.as_posix(),commit=second)
+    assert result['commit'] == second and git(checkout,'rev-parse','HEAD') == second
+    assert (checkout/'code.py').read_text() == 'value = 2\n'
+    (checkout/'code.py').write_text('preserve dirty content\n')
+    with pytest.raises(ValueError,match='dirty'):
+        yolo_source.checkout_source(checkout,url=source.as_posix(),commit=first)
+    assert git(checkout,'rev-parse','HEAD') == second
+    assert (checkout/'code.py').read_text() == 'preserve dirty content\n'
+
+
+def test_missing_pin_never_falls_back_to_latest(tmp_path):
+    source, checkout = tmp_path/'source', tmp_path/'checkout'
+    source.mkdir()
+    def git(*args):
+        return subprocess.check_output(['git','-C',str(source),*args],text=True,stderr=subprocess.STDOUT).strip()
+    git('init','-b','yolo')
+    (source/'code.py').write_text('fixture\n')
+    git('add','code.py')
+    git('-c','user.name=Fixture','-c','user.email=fixture@example.invalid','commit','-m','fixture')
+    selected = yolo_source.checkout_source(checkout,url=source.as_posix())['commit']
+    with pytest.raises(RuntimeError,match='Git rev-parse'):
+        yolo_source.checkout_source(checkout,url=source.as_posix(),commit='f'*40)
+    assert subprocess.check_output(['git','-C',str(checkout),'rev-parse','HEAD'],text=True).strip() == selected

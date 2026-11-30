@@ -56,8 +56,8 @@ def _git(path, *arguments):
 def checkout_source(destination, *, url=REPOSITORY_URL, branch="yolo", commit=None):
     """Clone a new checkout or select a cached revision without pulling or resetting.
 
-    Existing dirty trees, foreign remotes, and uncached revisions are rejected.
-    A new clone must contain the requested SHA on the selected branch.
+    Fetch missing requested revisions only after verifying a clean, matching
+    checkout. Never pull/reset or substitute another commit for the pin.
     """
     destination = Path(destination).resolve()
     if not branch or branch.startswith("-") or (commit and not re.fullmatch(r"[0-9a-fA-F]{40}", commit)):
@@ -75,10 +75,26 @@ def checkout_source(destination, *, url=REPOSITORY_URL, branch="yolo", commit=No
         raise ValueError("Source checkout is dirty; preserve changes and choose another directory")
     if _git(destination, "remote", "get-url", "origin").rstrip("/").removesuffix(".git") != url.rstrip("/").removesuffix(".git"):
         raise ValueError("Source origin differs from the requested repository")
-    branch_sha = _git(destination, "rev-parse", "--verify", f"refs/remotes/origin/{branch}^{{commit}}")
-    selected = commit or branch_sha
-    actual = _git(destination, "rev-parse", "--verify", f"{selected}^{{commit}}")
+    ref = f"refs/remotes/origin/{branch}^{{commit}}"
+    def resolve():
+        tip = _git(destination, "rev-parse", "--verify", ref)
+        return tip, _git(destination, "rev-parse", "--verify", f"{commit or tip}^{{commit}}")
+    def fetch():
+        arguments = ["git", "-C", str(destination), "fetch", "--progress", "--no-tags"]
+        if _git(destination, "rev-parse", "--is-shallow-repository") == "true":
+            arguments.append("--unshallow")
+        run_streamed([*arguments, "origin", f"refs/heads/{branch}:refs/remotes/origin/{branch}"],
+                     label="Fetch requested source revision", timeout=180)
+    try:
+        branch_sha, actual = resolve()
+    except RuntimeError:
+        fetch()
+        branch_sha, actual = resolve()  # Missing/unreachable pins still fail; never fall back.
     ancestor = subprocess.run(["git", "-C", str(destination), "merge-base", "--is-ancestor", actual, branch_sha])
+    if ancestor.returncode == 1 and commit:
+        fetch()
+        branch_sha, actual = resolve()
+        ancestor = subprocess.run(["git", "-C", str(destination), "merge-base", "--is-ancestor", actual, branch_sha])
     if ancestor.returncode:
         raise ValueError("Selected commit is not in the cached requested branch")
     if _git(destination, "rev-parse", "HEAD") != actual:

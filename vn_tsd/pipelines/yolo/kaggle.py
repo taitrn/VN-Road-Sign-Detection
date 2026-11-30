@@ -21,9 +21,11 @@ from vn_tsd.pipelines.yolo.experiments import (
 )
 from vn_tsd.utils.io import load_yaml, save_json, save_yaml
 from vn_tsd.pipelines.yolo.progress import Progress, message, reported, run_streamed
+from vn_tsd.pipelines.yolo.diagnostics import diagnostic_zip, run_logged, write_failure
 
-MODES = ("preflight", "smoke", "single", "factorial", "final_seeds", "recover", "evaluate", "benchmark")
-TRAINING_MODES = ("smoke", "single", "factorial", "final_seeds")
+SMOKE_MODES = ("smoke", "diagnostic_smoke")
+MODES = ("preflight", "smoke", "diagnostic_smoke", "single", "factorial", "final_seeds", "recover", "evaluate", "benchmark")
+TRAINING_MODES = ("smoke", "diagnostic_smoke", "single", "factorial", "final_seeds")
 METRICS = ("mAP50-95", "mAP50", "mAP75", "AR100", "AP_small", "AR100_small")
 
 
@@ -198,6 +200,7 @@ class KaggleWorkflow:
         self.actions = dict(status="not_run")
         self.exports = None
         self.inventory, self.plan, self.cohort = [], [], None
+        self.smoke_results = []
         self.report("environment.json", environment)
         self.report("source.json", source)
 
@@ -252,7 +255,7 @@ class KaggleWorkflow:
                                                seeds=seeds, runtime_overrides=self.settings["runtime_overrides"])
         if self.cohort["git_commit"] != self.source["commit"]:
             raise ValueError("Source changed after notebook checkout")
-        if self.mode == "smoke":
+        if self.mode in SMOKE_MODES:
             self.cohort = dict(self.cohort, purpose="smoke")
         shared = load_yaml(self.repo / "configs/shared.yaml")
         for item in self.plan:
@@ -268,10 +271,23 @@ class KaggleWorkflow:
         self.steps["planning"] = "completed"
         self.management()
         displayed = [dict(experiment=p["experiment"], seed=p["cfg"]["seed"],
-                     train=dict(p["cfg"]["train"], **({"epochs": self.settings["smoke_epochs"]} if self.mode == "smoke" else {})),
+                     train=dict(p["cfg"]["train"], **({"epochs": self.settings["smoke_epochs"], "close_mosaic": 0,
+                                 "amp": self.settings.get("smoke_precision", "amp") == "amp"} if self.mode in SMOKE_MODES else {})),
                      evaluation=p["cfg"]["eval"], refine=p["cfg"]["model"]["refine"],
-                     online=p["cfg"]["online_preprocess"], purpose="smoke" if self.mode == "smoke" else "scientific",
-                     smoke_images_per_split=self.settings["smoke_images_per_split"] if self.mode == "smoke" else None) for p in self.plan]
+                     online=p["cfg"]["online_preprocess"], purpose="smoke" if self.mode in SMOKE_MODES else "scientific",
+                     smoke_images_per_split=self.settings["smoke_images_per_split"] if self.mode in SMOKE_MODES else None) for p in self.plan]
+        if self.mode == "diagnostic_smoke":
+            expanded = []
+            for row in displayed:
+                for precision in self.settings.get("smoke_precisions", ["fp32", "amp"]):
+                    for variant in self.settings.get("smoke_variants", ["baseline", "refine"]):
+                        case = copy.deepcopy(row)
+                        case["train"]["amp"] = precision == "amp"
+                        case["refine"]["enabled"] = variant == "refine"
+                        case["precision"] = precision
+                        case["experiment"] = f"yolo_{variant}_{'on' if case['online']['enabled'] else 'off'}"
+                        expanded.append(case)
+            displayed = expanded
         return self.report("effective_plan.json", displayed)
 
     def preflight(self):
@@ -323,44 +339,87 @@ class KaggleWorkflow:
     def matching(self):
         return [r for r in self.inventory if r.get("cohort") == self.cohort and r.get("purpose") != "smoke"]
 
-    def _smoke(self):
+    def _diagnostic_smoke(self):
+        precisions = self.settings.get("smoke_precisions", ["fp32", "amp"])
+        variants = self.settings.get("smoke_variants", ["baseline", "refine"])
+        if (not precisions or len(set(precisions)) != len(precisions) or any(p not in ("fp32", "amp") for p in precisions)
+                or not variants or len(set(variants)) != len(variants) or any(v not in ("baseline", "refine") for v in variants)):
+            raise ValueError("Choose distinct smoke_precisions fp32/amp and smoke_variants baseline/refine")
+        results = []
+        with Progress("Diagnostic smoke matrix", total=len(precisions)*len(variants)) as progress:
+            for precision in precisions:
+                for variant in variants:
+                    results.append(self._smoke(precision=precision, refine=variant == "refine"))
+                    progress.update(len(results))
+        return dict(status="failed" if any(r["status"] == "failed" for r in results) else "completed",
+                    purpose="smoke", scientific_result=False, attempts=results)
+
+    def _smoke(self, *, precision=None, refine=None):
         from vn_tsd.data.dataset_contract import stage_training_cache
         limit = self.settings["smoke_images_per_split"]
         epochs = self.settings["smoke_epochs"]
+        precision = precision or self.settings.get("smoke_precision", "amp")
+        if precision not in ("fp32", "amp"):
+            raise ValueError("smoke_precision must be fp32 or amp")
         if not 8 <= limit <= 32 or not 1 <= epochs <= 2:
             raise ValueError("Smoke mode supports 8..32 images per split and 1..2 epochs; use a scientific mode for longer runs")
         workspace = self.repo / "outputs/_smoke" / uuid.uuid4().hex
         subset = ProcessedCache(self.cache.root, self.cache.names,
                                 {s: records[:limit] for s, records in self.cache.records.items()}, self.cache.identity)
-        data = stage_training_cache(subset, workspace / "cache")
+        with Progress("Stage isolated smoke dataset"):
+            data = stage_training_cache(subset, workspace / "cache")
         save_json(dict(target_image_size=[640, 640], num_classes=52, purpose="smoke"), data.parent / "meta.json")
         item = self.plan[0]
-        overrides = copy.deepcopy(item["overrides"])
-        overrides["data"]["root"] = str(data.parent)
-        overrides.setdefault("train", {})["epochs"] = epochs
-        cfg = copy.deepcopy(item["cfg"])
-        cfg["data"]["root"], cfg["train"]["epochs"] = str(data.parent), epochs
-        run = claim_attempt(workspace / "runs", item["experiment"], cfg, dict(purpose="smoke"))
+        cfg, overrides = copy.deepcopy(item["cfg"]), copy.deepcopy(item["overrides"])
+        refine = cfg["model"]["refine"]["enabled"] if refine is None else refine
+        experiment = f"yolo_{'refine' if refine else 'baseline'}_{'on' if cfg['online_preprocess']['enabled'] else 'off'}"
+        updates = dict(epochs=epochs, amp=precision == "amp", close_mosaic=0)
+        cfg["data"]["root"] = str(data.parent)
+        cfg["train"].update(updates)
+        cfg["model"]["refine"]["enabled"] = refine
+        cfg["runtime_cfg"]["yolo_diagnostics"] = True
+        overrides.setdefault("data", {})["root"] = str(data.parent)
+        overrides.setdefault("train", {}).update(updates)
+        overrides.setdefault("model", {}).setdefault("refine", {})["enabled"] = refine
+        overrides.setdefault("runtime_cfg", {})["yolo_diagnostics"] = True
+        run = claim_attempt(workspace / "runs", experiment, cfg, dict(purpose="smoke"))
         record = json.loads((run / "experiment.json").read_text(encoding="utf-8"))
-        save_json(dict(record, purpose="smoke"), run / "experiment.json")
+        save_json(dict(record, purpose="smoke", precision=precision), run / "experiment.json")
         override_path = workspace / "overrides.yaml"
         save_yaml(overrides, override_path)
-        run_streamed([sys.executable, "-m", "torch.distributed.run", "--standalone", "--nproc_per_node=2",
+        result = dict(status="running", purpose="smoke", run_dir=str(run), scientific_result=False,
+                      precision=precision, refinement=refine, seed=cfg["seed"])
+        self.smoke_results.append(result)
+        try:
+            run_logged([sys.executable, "-m", "torch.distributed.run", "--standalone", "--nproc_per_node=2",
                         "-m", "tools.run_train", "--pipeline", "yolo26m", "--runtime", "configs/runtime/kaggle.yaml",
-                        "--overrides", str(override_path), "--run-dir", str(run)], cwd=self.repo, check=True,
-                       label=f"GPU smoke {item['experiment']} seed={cfg['seed']}")
-        result = inspect_run(run)
-        if result["state"] != "completed":
-            raise RuntimeError("GPU smoke attempt did not pass artifact verification")
-        return dict(status="completed", purpose="smoke", run_dir=str(run), scientific_result=False)
+                        "--overrides", str(override_path), "--run-dir", str(run)], workspace / "console.log",
+                       cwd=self.repo, check=True, label=f"GPU smoke {experiment} seed={cfg['seed']} {precision}")
+            if inspect_run(run)["state"] != "completed":
+                raise RuntimeError("GPU smoke attempt did not pass artifact verification")
+            result["status"] = "completed"
+        except BaseException as error:
+            result.update(status="failed", error=f"{type(error).__name__}: {error}")
+            write_failure(run, "launcher")
+            if not isinstance(error, Exception):
+                raise
+        finally:
+            save_json(result, workspace / "smoke_result.json")
+            archive = diagnostic_zip(Path(self.settings["export_root"]) / f"diagnostic_{workspace.name}.zip", [run],
+                                     [p for p in self.reports if p.suffix not in (".zip", ".sha256")]
+                                     + [override_path, workspace / "smoke_result.json", workspace / "console.log"])
+            result["diagnostic_zip"] = str(archive)
+            self.reports.extend([archive, archive.with_suffix(".zip.sha256")])
+            self.report("smoke_results.json", self.smoke_results)
+        return result
 
     @reported("Selected workflow execution")
     def execute(self):
         try:
             if self.mode == "preflight":
                 self.actions = dict(status="skipped", reason="Preflight only; no training or evaluation jobs launched")
-            elif self.mode == "smoke":
-                self.actions = self._smoke()
+            elif self.mode in SMOKE_MODES:
+                self.actions = self._diagnostic_smoke() if self.mode == "diagnostic_smoke" else self._smoke()
             elif self.mode in ("single", "factorial", "final_seeds"):
                 launch_matrix(self.plan, self.cohort, self.root, recover=self.settings["recover"])
                 self.actions = dict(status="completed", mode=self.mode)
@@ -493,7 +552,7 @@ class KaggleWorkflow:
             if record["state"] == "completed" and record.get("purpose") != "smoke":
                 records[record["run_dir"]] = record
         reports = list(self.reports)
-        if self.actions.get("purpose") == "smoke":
+        if self.actions.get("purpose") == "smoke" and self.actions.get("status") == "completed" and self.actions.get("run_dir"):
             smoke = Path(self.actions["run_dir"])
             verify_export(smoke)
             reports.extend([smoke / "run.zip", smoke / "run.zip.sha256", smoke / "experiment.json"])

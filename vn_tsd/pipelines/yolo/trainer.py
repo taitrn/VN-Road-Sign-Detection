@@ -20,6 +20,9 @@ from vn_tsd.pipelines.yolo.model import save_checkpoint
 from vn_tsd.pipelines.yolo.refine import install_refinement
 from vn_tsd.pipelines.yolo.predict import postprocess
 from vn_tsd.pipelines.yolo.progress import Progress, duration, message
+from vn_tsd.pipelines.yolo.diagnostics import (
+    append_event, augmentation_graph, gradient_summary, number, runtime_details, save_upstream_sources,
+)
 from vn_tsd.utils.io import save_json
 from vn_tsd.utils.io import load_yaml
 
@@ -103,6 +106,8 @@ class KhoaDetectionTrainer(DetectionTrainer):
         self.history = []
         self.successful_updates = 0
         self.skipped_updates = 0
+        self.optimizer_attempts = 0
+        self.diagnostics = bool(experiment_cfg.get("runtime_cfg", {}).get("yolo_diagnostics", False))
         self._last_epoch_updates = 0
         super().__init__(**kwargs)
         for event, handlers in self.callbacks.items():
@@ -110,9 +115,50 @@ class KhoaDetectionTrainer(DetectionTrainer):
                                      if not handler.__module__.startswith("ultralytics.utils.callbacks.wb")]
         self.add_callback("on_fit_epoch_end", self._record_epoch)
         self.add_callback("on_train_start", self._start_progress)
+        self.add_callback("on_train_epoch_start", self._epoch_start)
+        self.add_callback("on_train_batch_end", self._batch_end)
+        self.add_callback("on_train_epoch_end", self._epoch_complete)
 
     def _start_progress(self, trainer):
         self.progress_started = time.monotonic()
+        if self.diagnostics:
+            save_json(runtime_details(self), self.run_dir / "logs" / f"runtime_rank{self.context.rank}.json")
+            if self.context.main:
+                save_upstream_sources(self.run_dir)
+
+    def _epoch_start(self, trainer):
+        self.batch_index = 0
+        self.epoch_start_updates = self.successful_updates
+        self.epoch_start_attempts = self.optimizer_attempts
+        self.epoch_start_skips = self.skipped_updates
+
+    def _event(self, event, **fields):
+        if self.diagnostics:
+            append_event(self.run_dir, self.context.rank, event, local_rank=self.context.local_rank,
+                         world=self.context.world, epoch=self.epoch + 1,
+                         batch=self.batch_index + (0 if event == "epoch" else 1), **fields)
+
+    def _batch_end(self, trainer):
+        self._event("batch", accumulation=self.accumulate, attempts=self.optimizer_attempts,
+                    updates=self.successful_updates, skipped=self.skipped_updates,
+                    scale=number(self.scaler.get_scale()),
+                    learning_rates=[group["lr"] for group in self.optimizer.param_groups])
+        self.batch_index += 1
+
+    def _require_epoch_update(self):
+        if self.successful_updates <= self._last_epoch_updates:
+            raise RuntimeError("Epoch completed without a successful optimizer update "
+                               f"(rank={self.context.rank}, attempts={self.optimizer_attempts}, "
+                               f"updates={self.successful_updates}, skipped={self.skipped_updates}); "
+                               "checkpoint selection is prohibited; inspect optimizer diagnostics")
+
+    def _epoch_complete(self, trainer):
+        # Upstream calls this on ALL ranks before validation, stopping, and save_model.
+        self._event("epoch", attempts=self.optimizer_attempts-self.epoch_start_attempts,
+                    updates=self.successful_updates-self.epoch_start_updates,
+                    skipped=self.skipped_updates-self.epoch_start_skips,
+                    graph=augmentation_graph(self.train_loader.dataset.transforms))
+        self.context.phase(self._require_epoch_update)
 
     def _setup_train(self):
         super()._setup_train()
@@ -193,16 +239,51 @@ class KhoaDetectionTrainer(DetectionTrainer):
         return batch
 
     def optimizer_step(self):
+        self.optimizer_attempts += 1
+        self._event("optimizer_attempt", attempt=self.optimizer_attempts,
+                    scale=number(self.scaler.get_scale()), loss=number(self.loss.detach()),
+                    learning_rates=[group["lr"] for group in self.optimizer.param_groups])
         if not torch.isfinite(self.loss).all():
+            self._event("nonfinite_loss", loss=number(self.loss.detach()))
             raise FloatingPointError("Nonfinite training loss")
+        # AdamW's state step is advanced only by a real optimizer update. A fused
+        # AdamW call can execute even when GradScaler asks its kernel to skip.
+        probe = next((p for group in self.optimizer.param_groups for p in group["params"] if p.grad is not None), None)
+        def step_count():
+            return float(self.optimizer.state.get(probe, {}).get("step", 0)) if probe is not None else 0.0
+        before = step_count()
         old_scale = self.scaler.get_scale()
-        super().optimizer_step()
-        if self.scaler.get_scale() >= old_scale:
-            self.successful_updates += 1
-        else:
-            self.skipped_updates += 1
+        scaled = gradient_summary(self.model) if self.diagnostics else None
+        # Keep the exact 8.4.202 unscale -> clip(10) -> step -> update -> zero -> EMA order.
+        self.scaler.unscale_(self.optimizer)
+        unscaled = gradient_summary(self.model) if self.diagnostics else None
+        norm = torch.nn.utils.clip_grad_norm_(self.model.parameters(), max_norm=10.0)
+        clipped = gradient_summary(self.model) if self.diagnostics else None
+        self.scaler.step(self.optimizer)
+        self.scaler.update()
+        after = step_count()
+        updated = after > before
+        self.successful_updates += int(updated)
+        self.skipped_updates += int(not updated)
+        self._event("optimizer", attempt=self.optimizer_attempts, actual_update=updated,
+                    updates=self.successful_updates, skipped=self.skipped_updates,
+                    state_step_before=before, state_step_after=after,
+                    scale_before=number(old_scale), scale_after=number(self.scaler.get_scale()),
+                    scale_decreased=self.scaler.get_scale() < old_scale, scaler_enabled=self.scaler.is_enabled(),
+                    learning_rates=[group["lr"] for group in self.optimizer.param_groups],
+                    accumulation=self.accumulate, loss=number(self.loss.detach()),
+                    gradient_norm_before_clip=number(norm), scaled=scaled, unscaled=unscaled, clipped=clipped)
+        if self.diagnostics:
+            message(f"[Optimizer rank={self.context.rank}] attempt={self.optimizer_attempts} "
+                    f"updates={self.successful_updates} skipped={self.skipped_updates} "
+                    f"scale={old_scale}->{self.scaler.get_scale()} lr={[g['lr'] for g in self.optimizer.param_groups]}",
+                    enabled=self.context.main)
+        self.optimizer.zero_grad()
+        if self.ema:
+            self.ema.update(self.model)
 
     def validate(self):
+        self.context.phase(self._require_epoch_update)
         # Native validation owns distributed loader/EMA collectives and loss diagnostics.
         head = self.ema.ema.model[-1]
         end2end, xyxy = head.end2end, head.xyxy
@@ -233,6 +314,7 @@ class KhoaDetectionTrainer(DetectionTrainer):
             return self._save_checkpoints()
 
     def _save_checkpoints(self):
+        self._require_epoch_update()
         saved = super().save_model()
         if self.best_epoch == self.epoch + 1:
             metadata = dict(resolved_config=self.experiment_cfg,

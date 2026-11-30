@@ -24,6 +24,7 @@ def test_real_cpu_training_reload_eval_and_prediction(cache_cfg, tmp_path, refin
     cache_cfg["online_preprocess"]["enabled"] = refine
     cache_cfg["train"]["close_mosaic"] = 0  # Exercise ON in a one-epoch fixture.
     cache_cfg["eval"]["auto_eval_test"] = auto_test
+    cache_cfg["runtime_cfg"]["yolo_diagnostics"] = refine
     packaged = []
     if auto_test and not refine:
         cache_cfg["outputs"]["zip_after_train"] = True
@@ -47,6 +48,16 @@ def test_real_cpu_training_reload_eval_and_prediction(cache_cfg, tmp_path, refin
     root = Path(cache_cfg["data"]["root"])
     before = {p: file_hash(p) for p in root.rglob("*") if p.is_file()}
     result = YOLOPipeline(cache_cfg, run).fit()
+    if refine:
+        runtime = json.loads((run / "logs/runtime_rank0.json").read_text())
+        assert runtime["upstream"]["version"] == "8.4.202"
+        assert runtime["nominal_accumulation"] == 1 and runtime["close_mosaic"] == 0
+        assert runtime["effective_amp"] is False  # Actual CPU integration, not a GPU claim.
+        records = [json.loads(line) for line in (run / "logs/optimizer_rank0.jsonl").read_text().splitlines()]
+        steps = [r for r in records if r["event"] == "optimizer"]
+        assert len(steps) == 1 and steps[0]["actual_update"]
+        assert steps[0]["unscaled"]["refinement_gate_gradients"]
+        assert (run / "logs/upstream_trainer.txt").is_file()
     assert result["status"] == "completed" and result["successful_updates"] >= 1
     assert result["test_status"] == ("completed" if auto_test else "not_run")
     assert result["initialization"] == "random-smoke"

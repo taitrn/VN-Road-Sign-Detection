@@ -74,6 +74,8 @@ def validate_config(cfg: dict) -> dict:
     if not isinstance(evaluation["auto_eval_test"], bool):
         raise ValueError("eval.auto_eval_test must be boolean")
     runtime = cfg.setdefault("runtime_cfg", {})
+    if not isinstance(runtime.get("yolo_diagnostics", False), bool):
+        raise ValueError("runtime_cfg.yolo_diagnostics must be boolean")
     if runtime.get("device", "cuda") not in ("cpu", "cuda"):
         raise ValueError("runtime_cfg.device must be cpu or cuda")
     _number(runtime.get("num_workers", 0), "num_workers", 0, integer=True)

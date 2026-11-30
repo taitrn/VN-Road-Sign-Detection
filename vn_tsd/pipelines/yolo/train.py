@@ -79,6 +79,7 @@ class YOLOPipeline(BasePipeline):
         tracking = Tracking(self.cfg, self.run_dir, context.main)
         success = False
         started = False
+        prepared = False
         try:
             def prepare():
                 nonlocal started
@@ -94,6 +95,7 @@ class YOLOPipeline(BasePipeline):
                 save_yaml(self.cfg, self.run_dir / "resolved_config.yaml")
                 started = True
             context.main_call(prepare)
+            prepared = True
             with Progress("Training dataset validation", enabled=context.main):
                 cache = context.phase(lambda: load_cache(self.cfg))
             def stage():
@@ -126,7 +128,9 @@ class YOLOPipeline(BasePipeline):
                     from vn_tsd.pipelines.yolo.refine import HighResolutionRefine
                     record = dict(arguments=args, online=resolve_online_preprocess(self.cfg),
                                   normalization="RGB uint8 / 255 exactly once; mandatory for all experiments",
-                                  global_batch=self.cfg["train"]["batch_size"], accumulation=1,
+                                  global_batch=self.cfg["train"]["batch_size"],
+                                  accumulation=max(round(args["nbs"] / args["batch"]), 1),
+                                  accumulation_policy="pinned upstream nbs/global batch; observed value in optimizer diagnostics",
                                   trainable_parameters=sum(p.numel() for p in trainer.model.parameters() if p.requires_grad),
                                   refinement_parameters=sum(sum(p.numel() for p in m.branch.parameters()) + m.alpha.numel()
                                                             for m in trainer.model.modules() if isinstance(m, HighResolutionRefine)),
@@ -159,7 +163,10 @@ class YOLOPipeline(BasePipeline):
             metrics = context.main_call(finalize)
             success = True
             return metrics
-        except Exception as error:
+        except BaseException as error:
+            if prepared:
+                from vn_tsd.pipelines.yolo.diagnostics import write_failure
+                write_failure(self.run_dir, context.rank)
             if context.main and started:
                 save_json(dict(status="failed", error=f"{type(error).__name__}: {error}"), self.run_dir / "failure.json")
                 metrics_path = self.run_dir / "metrics.json"

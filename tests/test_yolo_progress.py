@@ -225,3 +225,14 @@ def test_bootstrap_timeout_cleans_up(monkeypatch):
     with pytest.raises(subprocess.TimeoutExpired):
         run([sys._base_executable, '-u', '-c', 'import time; time.sleep(30)'], timeout=.2)
     assert processes[0].poll() is not None
+
+
+def test_logged_subprocess_keeps_stderr_and_exit_failure(tmp_path, capsys):
+    from vn_tsd.pipelines.yolo.diagnostics import run_logged
+    path = tmp_path/'console.log'
+    with pytest.raises(subprocess.CalledProcessError) as error:
+        run_logged(python("import os,sys; os.write(1,b'1/2\\r2/2\\n'); print('diagnostic failure',file=sys.stderr); sys.exit(7)"), path)
+    assert error.value.returncode == 7
+    assert 'diagnostic failure' in capsys.readouterr().out
+    text = path.read_bytes().decode('utf-8')
+    assert '1/2\r2/2\n' in text and 'diagnostic failure' in text
