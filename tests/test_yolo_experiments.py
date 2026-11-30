@@ -147,7 +147,7 @@ def test_matrix_resolves_shared_budget_and_rejects_changed_inputs(cache_cfg, tmp
     assert plan[0]["cfg"]["train"]["batch_size"] == 8
     assert plan[0]["cfg"]["eval"]["batch_size"] == 16
     calls = []
-    monkeypatch.setattr(experiments.subprocess, "run", lambda command, **kw: calls.append(command))
+    monkeypatch.setattr(experiments, "run_streamed", lambda command, **kw: calls.append(command))
     monkeypatch.setattr(experiments, "discover_runs", lambda root: [])
     monkeypatch.setattr(experiments, "inspect_run", lambda run: {"state": "completed"})
     experiments.launch_matrix(plan, cohort, tmp_path / "runs")
@@ -177,3 +177,35 @@ def test_direct_cli_runs_record_compatible_factorial_cohort(cache_cfg, tmp_path)
         records.append(json.loads((path / "experiment.json").read_text()))
     assert [r["experiment"] for r in records] == list(EXPERIMENTS)
     assert all(r["cohort"] == records[0]["cohort"] for r in records)
+
+
+def test_matrix_reports_completed_skipped_failed_and_remaining(monkeypatch, capsys):
+    from vn_tsd.pipelines.yolo import experiments
+    plan = [dict(experiment=f'fixture-{index}', cfg=dict(seed=index)) for index in range(4)]
+    calls = []
+    def launch(item, *args, **kwargs):
+        calls.append(item['cfg']['seed'])
+        if len(calls) == 3:
+            raise RuntimeError('fixture failed run')
+        return 'completed' if len(calls) == 1 else 'skipped'
+    monkeypatch.setattr(experiments, '_launch_item', launch)
+    with pytest.raises(RuntimeError, match='fixture failed run'):
+        experiments.launch_matrix(plan, {}, 'unused')
+    assert calls == [0, 1, 2]  # Retain fail-fast behavior and account for the unattempted run.
+    text = capsys.readouterr().out
+    assert 'completed=0 skipped=0 failed=0 remaining=4 total=4' in text
+    assert 'completed=1 skipped=1 failed=1 remaining=1 total=4' in text
+    assert 'run 3/4: fixture-2 seed=2' in text and '[Experiment matrix] FAILED | 3/4' in text
+    assert 'ETA' not in text
+
+
+def test_matrix_success_returns_original_inventory(monkeypatch, capsys):
+    from vn_tsd.pipelines.yolo import experiments
+    plan = [dict(experiment='fixture', cfg=dict(seed=42))]
+    inventory = [dict(state='completed')]
+    monkeypatch.setattr(experiments, '_launch_item', lambda *a, **kw: 'skipped')
+    monkeypatch.setattr(experiments, 'discover_runs', lambda root: inventory)
+    assert experiments.launch_matrix(plan, {}, 'unused') is inventory
+    text = capsys.readouterr().out
+    assert 'completed=0 skipped=1 failed=0 remaining=0 total=1' in text
+    assert '[Experiment matrix] DONE | 1/1' in text

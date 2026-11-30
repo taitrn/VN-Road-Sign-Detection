@@ -7,10 +7,12 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from vn_tsd.pipelines.yolo.progress import reported, run_streamed
 
 REPOSITORY_URL = "https://github.com/taitrn/VN-Road-Sign-Detection.git"
 
 
+@reported("Dependency installation")
 def install_dependencies(repo):
     """Install declared extras while retaining an existing torch/torchvision pair.
 
@@ -31,7 +33,7 @@ def install_dependencies(repo):
         if retained:
             command += ["--constraint", str(constraint)]
         try:
-            subprocess.run(command, cwd=repo, check=True)
+            run_streamed(command, cwd=repo, check=True, label="pip install")
         except subprocess.CalledProcessError:
             raise RuntimeError("Dependency installation failed. Check Internet access and the pinned requirements. "
                                "The existing torch/torchvision pair was constrained; use a compatible Kaggle image "
@@ -50,6 +52,7 @@ def _git(path, *arguments):
     return result.stdout.strip()
 
 
+@reported("Source revision verification")
 def checkout_source(destination, *, url=REPOSITORY_URL, branch="yolo", commit=None):
     """Clone a new checkout or select a cached revision without pulling or resetting.
 
@@ -60,12 +63,12 @@ def checkout_source(destination, *, url=REPOSITORY_URL, branch="yolo", commit=No
     if not branch or branch.startswith("-") or (commit and not re.fullmatch(r"[0-9a-fA-F]{40}", commit)):
         raise ValueError("Use an explicit branch and optional full 40-character commit SHA")
     if not destination.exists():
-        available = subprocess.run(["git", "ls-remote", "--exit-code", "--heads", url,
-                                    f"refs/heads/{branch}"], capture_output=True, text=True)
+        available = run_streamed(["git", "ls-remote", "--exit-code", "--heads", url,
+                                  f"refs/heads/{branch}"], check=False, label="Check remote branch", timeout=120)
         if available.returncode:
             raise RuntimeError(f"Remote branch {branch!r} is unavailable; publish it manually before Kaggle training")
-        subprocess.run(["git", "clone", "--branch", branch, "--single-branch", "--", url,
-                        str(destination)], check=True)
+        run_streamed(["git", "clone", "--progress", "--branch", branch, "--single-branch", "--", url,
+                      str(destination)], check=True, label="Clone repository")
     if not (destination / ".git").exists():
         raise ValueError("Existing source directory is not a Git checkout")
     if _git(destination, "status", "--porcelain", "--untracked-files=all"):

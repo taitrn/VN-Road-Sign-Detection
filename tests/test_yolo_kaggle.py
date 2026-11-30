@@ -66,11 +66,11 @@ def test_dependency_installer_preserves_existing_cuda_wheels(tmp_path, monkeypat
         calls.append((command, kwargs))
         constraints = Path(command[command.index("--constraint")+1]).read_text()
         assert "torch==2.6.0+cu124" in constraints and "torchvision==0.21.0+cu124" in constraints
-    monkeypatch.setattr(subprocess, "run", run)
+    monkeypatch.setattr(yolo_source, "run_streamed", run)
     result = yolo_source.install_dependencies(tmp_path)
     command, kwargs = calls[0]
     assert command[:6] == [sys.executable, "-m", "pip", "install", "-e", ".[detect,dev]"]
-    assert "--upgrade" not in command and kwargs == dict(cwd=tmp_path, check=True)
+    assert "--upgrade" not in command and kwargs == dict(cwd=tmp_path, check=True, label="pip install")
     assert result["retained"] == versions
 
 
@@ -78,7 +78,7 @@ def test_dependency_resolution_failure_is_actionable(tmp_path, monkeypatch):
     monkeypatch.setattr(importlib.metadata, "version", lambda name: "fixture")
     def fail(command, **kwargs):
         raise subprocess.CalledProcessError(1, command)
-    monkeypatch.setattr(subprocess, "run", fail)
+    monkeypatch.setattr(yolo_source, "run_streamed", fail)
     with pytest.raises(RuntimeError, match="existing torch/torchvision pair was constrained"):
         yolo_source.install_dependencies(tmp_path)
 
@@ -89,7 +89,7 @@ def test_notebook_tests_do_not_inherit_real_wandb_credentials_or_project(tmp_pat
     monkeypatch.setenv("WANDB_PROJECT", "explicit-project")
     monkeypatch.setenv("YOLO_TEST_SENTINEL", "retained")
     calls = []
-    monkeypatch.setattr(subprocess, "run", lambda command, **kwargs: calls.append((command, kwargs)))
+    monkeypatch.setattr(kaggle, "run_streamed", lambda command, **kwargs: calls.append((command, kwargs)))
     kaggle.run_contract_tests(tmp_path)
     command, settings = calls[0]
     assert command == [sys.executable, "-m", "pytest", "-q", "-m", "not integration"]
@@ -110,8 +110,8 @@ def test_fresh_source_cell_repeated_execution_does_not_pull_or_overwrite(tmp_pat
         calls.append(command)
         if command[1] == "clone":
             (repo / ".git").mkdir(parents=True)
-        return SimpleNamespace(returncode=0)
-    monkeypatch.setattr(subprocess, "run", run)
+        return SimpleNamespace(poll=lambda: 0, wait=lambda: 0)
+    monkeypatch.setattr(subprocess, "Popen", run)
     monkeypatch.setattr(subprocess, "check_output", lambda command, **kw: context["REPOSITORY_URL"] if "remote" in command else "")
     monkeypatch.setattr(yolo_source, "checkout_source", lambda *a, **kw: dict(commit="a" * 40, dirty=False))
     source = "".join([c for c in notebook()["cells"] if c["cell_type"] == "code"][1]["source"])
@@ -136,8 +136,8 @@ def test_run_all_fresh_session_uses_every_supporting_cell(tmp_path, monkeypatch)
         assert command[0] == "git", "Fresh preflight setup must not launch a training command"
         if command[1] == "clone":
             (repo / ".git").mkdir(parents=True)
-        return SimpleNamespace(returncode=0)
-    monkeypatch.setattr(subprocess, "run", run)
+        return SimpleNamespace(poll=lambda: 0, wait=lambda: 0)
+    monkeypatch.setattr(subprocess, "Popen", run)
     monkeypatch.setattr(subprocess, "check_output", lambda command, **kw: context["REPOSITORY_URL"] if "remote" in command else "")
     monkeypatch.setattr(yolo_source, "checkout_source", lambda *a, **kw: dict(commit="fixture", dirty=False))
     def install(repo):
@@ -235,7 +235,7 @@ def test_mode_planning_and_runtime_overrides(workflow, monkeypatch, mode, expect
 
 
 def test_preflight_execution_and_benchmark_do_not_launch_jobs(workflow, monkeypatch):
-    monkeypatch.setattr(subprocess, "run", lambda *a, **kw: pytest.fail("Preflight execution must not launch jobs"))
+    monkeypatch.setattr(kaggle, "run_streamed", lambda *a, **kw: pytest.fail("Preflight execution must not launch jobs"))
     monkeypatch.setattr(kaggle, "launch_matrix", lambda *a, **kw: pytest.fail("No training"))
     workflow.settings["benchmark"]["enabled"] = True
     assert workflow.execute()["status"] == "skipped"
@@ -257,7 +257,7 @@ def test_smoke_is_isolated_and_never_classified_as_science(workflow, cache_cfg, 
     cfg["train"]["epochs"] = 50
     workflow.plan = [dict(experiment="yolo_refine_on", cfg=cfg, overrides=dict(data=dict(root=cfg["data"]["root"]))) ]
     commands = []
-    monkeypatch.setattr(subprocess, "run", lambda command, **kw: commands.append(command))
+    monkeypatch.setattr(kaggle, "run_streamed", lambda command, **kw: commands.append(command))
     monkeypatch.setattr(kaggle, "inspect_run", lambda run: dict(state="completed"))
     result = workflow.execute()
     assert result["status"] == "completed" and result["scientific_result"] is False
@@ -325,7 +325,7 @@ def test_benchmark_uses_validation_selection_image_and_existing_cli(workflow, mo
                            image_sha256="fixture", warmup=20, iterations=100, timing_scope="inference",
                            prediction_policy="fixture", postprocessing=dict(score_thresh=.001, nms_thresh=.5, detections_per_img=100))
         output.write_text(json.dumps(measurement))
-    monkeypatch.setattr(subprocess, "run", run)
+    monkeypatch.setattr(kaggle, "run_streamed", run)
     result = workflow.benchmark()
     command = calls[0]
     assert "tools.benchmark_yolo" in command and "run-7" in command[command.index("--checkpoint")+1]

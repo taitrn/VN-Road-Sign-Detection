@@ -15,6 +15,7 @@ from vn_tsd.data.preprocess_online import resolve_online_preprocess
 from vn_tsd.pipelines.base import BasePipeline
 from vn_tsd.pipelines.yolo.config import validate_config
 from vn_tsd.pipelines.yolo.predict import PREDICTION_POLICY
+from vn_tsd.pipelines.yolo.progress import Progress, message, reported
 from vn_tsd.utils.io import save_json, save_yaml
 
 
@@ -93,13 +94,16 @@ class YOLOPipeline(BasePipeline):
                 save_yaml(self.cfg, self.run_dir / "resolved_config.yaml")
                 started = True
             context.main_call(prepare)
-            cache = context.phase(lambda: load_cache(self.cfg))
+            with Progress("Training dataset validation", enabled=context.main):
+                cache = context.phase(lambda: load_cache(self.cfg))
             def stage():
                 save_json(cache.identity, self.run_dir / "dataset_identity.json")
                 save_json(provenance(self.cfg), self.run_dir / "provenance.json")
                 return str(stage_training_cache(cache, self.run_dir / ".dataset"))
-            data_yaml = context.main_call(stage)
-            context.main_call(tracking.start)
+            with Progress("Stage training cache", enabled=context.main):
+                data_yaml = context.main_call(stage)
+            with Progress("Start W&B tracking", enabled=context.main):
+                context.main_call(tracking.start)
             from ultralytics import settings
             settings.update({key: False for key in ("sync", "wandb", "clearml", "comet", "dvc",
                                                      "mlflow", "raytune", "tensorboard")})
@@ -107,8 +111,9 @@ class YOLOPipeline(BasePipeline):
             # Load/download errors must be synchronized before the native constructor
             # enters its own distributed dataset barriers.
             # A shared publisher file is downloaded by rank zero before other ranks open it.
-            publisher = context.phase(lambda: build_yolo26m(self.cfg) if context.main else None)
-            builder = context.phase(lambda: publisher if context.main else build_yolo26m(self.cfg))
+            with Progress("Initialize pretrained model", enabled=context.main):
+                publisher = context.phase(lambda: build_yolo26m(self.cfg) if context.main else None)
+                builder = context.phase(lambda: publisher if context.main else build_yolo26m(self.cfg))
             def setup():
                 args = training_arguments(self.cfg, data_yaml, self.run_dir, context.world)
                 trainer = KhoaDetectionTrainer(experiment_cfg=self.cfg, cache=cache, context=context,
@@ -136,8 +141,10 @@ class YOLOPipeline(BasePipeline):
                 return trainer
             # Native setup/training owns internal collectives; let torchrun supervise
             # a hard failure rather than catching it inside an unmatched collective.
-            trainer = setup()
-            trainer.train()
+            with Progress("Trainer setup", enabled=context.main):
+                trainer = setup()
+            with Progress(f"Training seed={self.cfg['seed']}", enabled=context.main, heartbeat=0):
+                trainer.train()
             def finalize():
                 from vn_tsd.pipelines.yolo.experiments import complete_run
                 checkpoint = self.run_dir / "checkpoints/checkpoint_best.pt"
@@ -170,6 +177,7 @@ class YOLOPipeline(BasePipeline):
             finally:
                 context.close()
 
+    @reported("Evaluate selected checkpoint")
     def evaluate(self, split="test", *, data_root=None, device=None) -> dict[str, Any]:
         from vn_tsd.pipelines.yolo.model import load_checkpoint
         from vn_tsd.pipelines.yolo.coco_eval import evaluate_model
@@ -178,11 +186,13 @@ class YOLOPipeline(BasePipeline):
             raise ValueError("Evaluation split must be val or test")
         checkpoint = Path(self.run_dir) / "checkpoints/checkpoint_best.pt"
         selected_device = device or self.cfg.get("runtime_cfg", {}).get("device", "cpu")
-        model, metadata = load_checkpoint(checkpoint, selected_device)
+        with Progress(f"Load checkpoint for {split}"):
+            model, metadata = load_checkpoint(checkpoint, selected_device)
         cfg = copy.deepcopy(metadata["resolved_config"])
         if data_root is not None:
             cfg["data"]["root"] = str(data_root)
-        cache = load_cache(cfg, splits=(split,))
+        with Progress(f"Validate {split} dataset"):
+            cache = load_cache(cfg, splits=(split,))
         saved_identity = metadata["dataset"]
         if (cache.identity["class_map_sha256"] != saved_identity["class_map_sha256"]
                 or cache.identity["splits"][split]["sha256"] != saved_identity["splits"][split]["sha256"]):
@@ -197,4 +207,5 @@ class YOLOPipeline(BasePipeline):
         predictions = measured.pop("predictions")
         save_json(predictions, Path(self.run_dir) / f"predictions_{split}.json")
         save_json(measured, Path(self.run_dir) / f"metrics_{split}.json")
+        message(f"[{split}] metrics={measured['metrics']} extended={measured['extended']}")
         return measured

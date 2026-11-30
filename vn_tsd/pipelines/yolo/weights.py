@@ -9,12 +9,14 @@ import uuid
 from pathlib import Path
 
 from vn_tsd.data.dataset_contract import file_hash
+from vn_tsd.pipelines.yolo.progress import Progress, reported
 
 PUBLISHER_REPOSITORY = "ultralytics/assets"
 PUBLISHER_RELEASE = "v8.4.0"
 PUBLISHER_FILENAME = "yolo26m.pt"
 
 
+@reported("Verify pretrained checkpoint")
 def validate_pretrained(path, *, expected_sha256=None):
     """Validate the existing publisher builder contract, without downloading."""
     path = Path(path).resolve()
@@ -42,6 +44,7 @@ def _download(path):
                                        release=PUBLISHER_RELEASE, retry=2))
 
 
+@reported("Pretrained weight acquisition")
 def acquire_pretrained(destination, *, input_root="/kaggle/input", cached_paths=(),
                        expected_sha256=None, allow_download=True):
     """Prefer configured weights, attached Models/Inputs, cached weights, then publisher."""
@@ -85,7 +88,8 @@ def acquire_pretrained(destination, *, input_root="/kaggle/input", cached_paths=
     destination.parent.mkdir(parents=True, exist_ok=True)
     try:
         with tempfile.TemporaryDirectory(prefix=".yolo26m-download-", dir=destination.parent) as temporary:
-            downloaded = _download(Path(temporary) / PUBLISHER_FILENAME).resolve()
+            with Progress("Download publisher weights"):
+                downloaded = _download(Path(temporary) / PUBLISHER_FILENAME).resolve()
             if not downloaded.is_relative_to(Path(temporary).resolve()):
                 raise ValueError("Publisher download did not return the requested temporary file")
             record = validate_pretrained(downloaded, expected_sha256=expected_sha256)

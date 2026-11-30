@@ -7,7 +7,6 @@ import math
 import pickle
 import shutil
 import statistics
-import subprocess
 import sys
 import uuid
 import zipfile
@@ -16,12 +15,14 @@ from pathlib import Path
 
 from vn_tsd.data.dataset_contract import content_hash, file_hash, load_cache
 from vn_tsd.utils.io import load_yaml, save_json
+from vn_tsd.pipelines.yolo.progress import Progress, message, reported, run_streamed
 
 EXPERIMENTS = ("yolo_baseline_off", "yolo_baseline_on", "yolo_refine_off", "yolo_refine_on")
 ABLATION_SEEDS = (42, 7, 21)
 FINAL_SEEDS = (42, 7, 21, 123, 2026)
 
 
+@reported("Resolve experiment matrix")
 def prepare_matrix(data_root, pretrained, *, experiments=EXPERIMENTS, seeds=ABLATION_SEEDS,
                    runtime_overrides=None):
     """Resolve a cohort once, including data, weights, source, and dependency identities."""
@@ -45,7 +46,9 @@ def prepare_matrix(data_root, pretrained, *, experiments=EXPERIMENTS, seeds=ABLA
             cfg = validate_config(resolve_config("configs/pipelines/yolo26m.yaml", "configs/shared.yaml",
                                                  "configs/runtime/kaggle.yaml", overrides))
             plan.append(dict(experiment=experiment, cfg=cfg, overrides=overrides))
-    cache = load_cache(plan[0]["cfg"])
+    with Progress("Validate matrix dataset"):
+        cache = load_cache(plan[0]["cfg"])
+    message(f"Planned {len(plan)} runs: " + ", ".join(f"{p['experiment']} seed={p['cfg']['seed']}" for p in plan))
     source = provenance(plan[0]["cfg"])
     if source["git_commit"] == "unavailable" or source["git_status"]:
         raise ValueError("Official matrix requires a clean, identifiable source commit")
@@ -60,10 +63,34 @@ def prepare_matrix(data_root, pretrained, *, experiments=EXPERIMENTS, seeds=ABLA
 
 
 def launch_matrix(plan, cohort, root, *, recover=True):
+    """Execute the pinned matrix with fail-fast, verified-skip accounting."""
+    counts = dict(completed=0, skipped=0, failed=0)
+    with Progress("Experiment matrix", total=len(plan)) as progress:
+        def report():
+            done = sum(counts.values())
+            progress.update(done)
+            message(f"[Experiment matrix] completed={counts['completed']} skipped={counts['skipped']} "
+                    f"failed={counts['failed']} remaining={len(plan)-done} total={len(plan)}")
+        report()
+        # Preserve fail-fast behavior; unprocessed runs remain pending.
+        for index, item in enumerate(plan, 1):
+            message(f"[Experiment matrix] run {index}/{len(plan)}: {item['experiment']} seed={item['cfg']['seed']}")
+            try:
+                outcome = _launch_item(item, cohort, root, recover=recover)
+            except BaseException:
+                counts["failed"] += 1
+                report()
+                raise
+            counts[outcome] += 1
+            report()
+        return discover_runs(root)
+
+
+def _launch_item(item, cohort, root, *, recover):
     """Execute a pinned plan; completed runs are verified and skipped, never overwritten."""
     from vn_tsd.pipelines.yolo.train import provenance
     from vn_tsd.pipelines.yolo.tracking import tracking_settings
-    for item in plan:
+    with Progress(f"Run {item['experiment']} seed={item['cfg']['seed']}"):
         cfg, experiment = item["cfg"], item["experiment"]
         current = provenance(cfg)
         if any(current[key] != cohort[key] for key in ("git_commit", "source_sha256", "versions", "python")) or current["git_status"]:
@@ -71,7 +98,8 @@ def launch_matrix(plan, cohort, root, *, recover=True):
         if tracking_settings(cfg) != cohort["tracking"]:
             raise ValueError("Tracking destination changed during the experiment cohort")
         # Re-check attached inputs before each launch, including content changes at the same path.
-        cache = load_cache(cfg)
+        with Progress("Verify cohort inputs"):
+            cache = load_cache(cfg)
         if (file_hash(cfg["runtime_cfg"]["yolo_pretrained"]) != cohort["pretrained_sha256"]
                 or {s: d["sha256"] for s, d in cache.identity["splits"].items()} != cohort["splits"]
                 or cache.identity["class_map_sha256"] != cohort["class_map_sha256"]):
@@ -87,12 +115,12 @@ def launch_matrix(plan, cohort, root, *, recover=True):
         if len(ready) > 1 or (not ready and len(pending) > 1):
             raise ValueError("Duplicate successful/recoverable attempts; choose an attempt explicitly")
         if ready:
-            print("Verified completed; skipping:", ready[0]["run_dir"], flush=True)
-            continue
+            message(f"Verified completed; skipping: {ready[0]['run_dir']}")
+            return "skipped"
         if pending and recover:
-            print("Recovering post-training artifacts:", pending[0]["run_dir"], flush=True)
+            message(f"Recovering post-training artifacts: {pending[0]['run_dir']}")
             recover_run(pending[0]["run_dir"], data_root=cfg["data"]["root"], device="cuda")
-            continue
+            return "completed"
         run = claim_attempt(root, experiment, cfg, cohort)
         from vn_tsd.utils.io import save_yaml
         overrides_path = run.parent / "_overrides" / f"{run.name}.yaml"
@@ -100,12 +128,12 @@ def launch_matrix(plan, cohort, root, *, recover=True):
         command = [sys.executable, "-m", "torch.distributed.run", "--standalone", "--nproc_per_node=2",
                    "-m", "tools.run_train", "--pipeline", "yolo26m", "--runtime", "configs/runtime/kaggle.yaml",
                    "--overrides", str(overrides_path.resolve()), "--run-dir", str(run.resolve())]
-        print("Launching:", experiment, cfg["seed"], str(run), flush=True)
-        subprocess.run(command, check=True)
+        message(f"Launching: {experiment} seed={cfg['seed']} {run}")
+        run_streamed(command, check=True, label=f"Train {experiment} seed={cfg['seed']}")
         verified = inspect_run(run)
         if verified["state"] != "completed":
             raise RuntimeError(f"Training command exited without verified completion: {verified}")
-    return discover_runs(root)
+        return "completed"
 
 
 def config_identity(cfg):
@@ -162,6 +190,7 @@ def _json(path):
     return json.loads(Path(path).read_text(encoding="utf-8"))
 
 
+@reported("Verify artifact archive")
 def verify_export(run):
     run = Path(run)
     archive = run / "run.zip"
@@ -177,6 +206,7 @@ def verify_export(run):
                 raise ValueError("Archive is missing or differs from a required handoff artifact")
 
 
+@reported("Inspect run artifacts")
 def inspect_run(run):
     """Never infer success from a directory name or checkpoint existence alone."""
     run = Path(run)
@@ -199,7 +229,8 @@ def inspect_run(run):
         if content_hash(cfg) != trained["config_sha256"] or config_identity(cfg) != result["config_identity"]:
             raise ValueError("Saved configuration identity mismatch")
         from vn_tsd.pipelines.yolo.model import load_checkpoint
-        model, metadata = load_checkpoint(checkpoint)
+        with Progress(f"Checkpoint verification {run.name}"):
+            model, metadata = load_checkpoint(checkpoint)
         del model
         if metadata["config_sha256"] != trained["config_sha256"] or metadata["best_epoch"] != trained["best_epoch"]:
             raise ValueError("Checkpoint metadata differs from training completion")
@@ -248,12 +279,19 @@ def discover_runs(root):
     root = Path(root)
     if not root.exists():
         return []
-    return [inspect_run(path) for path in sorted(root.iterdir())
-            if path.is_dir() and not path.name.startswith("_")
-            and any((path / name).exists() for name in
-                    ("experiment.json", "resolved_config.yaml", "metrics.json", "failure.json"))]
+    candidates = [path for path in sorted(root.iterdir())
+                  if path.is_dir() and not path.name.startswith("_")
+                  and any((path / name).exists() for name in
+                          ("experiment.json", "resolved_config.yaml", "metrics.json", "failure.json"))]
+    results = []
+    with Progress("Discover runs", total=len(candidates)) as progress:
+        for index, path in enumerate(candidates, 1):
+            results.append(inspect_run(path))
+            progress.update(index)
+    return results
 
 
+@reported("Post-training evaluation and handoff")
 def complete_run(pipeline, trained, cache, tracking=None, *, device=None):
     """Evaluate a finished training attempt, write integrity records, then export."""
     from vn_tsd.pipelines.yolo.predict import PREDICTION_POLICY
@@ -307,10 +345,12 @@ def complete_run(pipeline, trained, cache, tracking=None, *, device=None):
         tracking.finish(True)
     if cfg.get("outputs", {}).get("zip_after_train", True):
         from vn_tsd.runtime.pack import zip_run_dir
-        zip_run_dir(run)
+        with Progress("Package run artifacts"):
+            zip_run_dir(run)
     return metrics
 
 
+@reported("Recover post-training artifacts")
 def recover_run(run, *, data_root=None, device="cpu"):
     """Recover evaluation/export only. Incomplete training requires a fresh attempt."""
     from vn_tsd.pipelines.yolo.train import YOLOPipeline
@@ -335,7 +375,8 @@ def recover_run(run, *, data_root=None, device="cpu"):
     try:
         if state["state"] == "awaiting_export":
             from vn_tsd.runtime.pack import zip_run_dir
-            zip_run_dir(run)
+            with Progress("Package run artifacts"):
+                zip_run_dir(run)
         else:
             cfg = load_yaml(run / "resolved_config.yaml")
             data_cfg = copy.deepcopy(cfg)

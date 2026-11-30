@@ -4,6 +4,7 @@ from __future__ import annotations
 import math
 import copy
 import logging
+import time
 from pathlib import Path
 
 import torch
@@ -18,6 +19,7 @@ from vn_tsd.pipelines.yolo.coco_eval import evaluate_model
 from vn_tsd.pipelines.yolo.model import save_checkpoint
 from vn_tsd.pipelines.yolo.refine import install_refinement
 from vn_tsd.pipelines.yolo.predict import postprocess
+from vn_tsd.pipelines.yolo.progress import Progress, duration, message
 from vn_tsd.utils.io import save_json
 from vn_tsd.utils.io import load_yaml
 
@@ -107,6 +109,10 @@ class KhoaDetectionTrainer(DetectionTrainer):
             self.callbacks[event] = [handler for handler in handlers
                                      if not handler.__module__.startswith("ultralytics.utils.callbacks.wb")]
         self.add_callback("on_fit_epoch_end", self._record_epoch)
+        self.add_callback("on_train_start", self._start_progress)
+
+    def _start_progress(self, trainer):
+        self.progress_started = time.monotonic()
 
     def _setup_train(self):
         super()._setup_train()
@@ -202,7 +208,8 @@ class KhoaDetectionTrainer(DetectionTrainer):
         end2end, xyxy = head.end2end, head.xyxy
         try:
             head.xyxy = False
-            native, _ = super().validate()
+            with Progress("Native validation", enabled=self.context.main, heartbeat=0):
+                native, _ = super().validate()
         finally:
             head.end2end, head.xyxy = end2end, xyxy
         measured = self.context.main_call(lambda: evaluate_model(self.ema.ema, self.shared_cache,
@@ -222,6 +229,10 @@ class KhoaDetectionTrainer(DetectionTrainer):
         return metrics, score
 
     def save_model(self):
+        with Progress("Save checkpoints", enabled=self.context.main):
+            return self._save_checkpoints()
+
+    def _save_checkpoints(self):
         saved = super().save_model()
         if self.best_epoch == self.epoch + 1:
             metadata = dict(resolved_config=self.experiment_cfg,
@@ -261,6 +272,12 @@ class KhoaDetectionTrainer(DetectionTrainer):
         save_json(self.history, self.run_dir / "history.json")
         log_epoch(self.epoch + 1, self.epochs, train_loss, val_loss, self.last_coco["metrics"],
                   learning_rate, is_best=row["is_best"])
+        elapsed = time.monotonic() - self.progress_started
+        eta = elapsed / (self.epoch + 1) * (self.epochs - self.epoch - 1)
+        message(f"[Checkpoint progress] best_epoch={self.best_epoch} best_val_mAP50-95={self.coco_best:.6f} "
+                f"patience={row['patience_count']}/{self.args.patience} elapsed={duration(elapsed)} "
+                f"ETA to configured {self.epochs} epochs at observed rate={duration(eta)} "
+                "(early stopping may finish sooner)", enabled=self.context.main)
         self.tracking.log(row)
 
     def final_eval(self):

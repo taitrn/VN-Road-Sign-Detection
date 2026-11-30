@@ -7,6 +7,7 @@ from PIL import Image
 from vn_tsd.data.dataset_contract import file_hash
 from vn_tsd.pipelines.yolo.model import load_checkpoint
 from vn_tsd.pipelines.yolo.predict import letterbox, predict_batch
+from vn_tsd.pipelines.yolo.progress import Progress
 from vn_tsd.utils.io import save_json
 
 
@@ -25,7 +26,8 @@ def main(argv=None):
         parser.error("Use nonnegative warmup, positive iterations, and fp32 on CPU")
     import numpy as np
     import torch
-    model, metadata = load_checkpoint(args.checkpoint, args.device)
+    with Progress("Benchmark checkpoint verification"):
+        model, metadata = load_checkpoint(args.checkpoint, args.device)
     if args.precision == "fp16":
         model.half()
     cfg = metadata["resolved_config"]["model"]
@@ -49,18 +51,23 @@ def main(argv=None):
                 head.end2end, head.xyxy = previous_end2end, previous_xyxy
         return predict_batch(model, [canvas], conf=cfg["score_thresh"], iou=cfg["nms_thresh"],
                              max_det=cfg["detections_per_img"], diagnostics=diagnostics)
-    for _ in range(args.warmup):
-        forward()
-    synchronize()
+    with Progress("Benchmark warmup", total=args.warmup) as progress:
+        for index in range(args.warmup):
+            forward()
+            progress.update(index + 1)
+        synchronize()
     if args.device == "cuda":
         torch.cuda.reset_peak_memory_stats()
     values = []
-    for _ in range(args.iterations):
-        synchronize()
-        started = time.perf_counter()
-        forward()
-        synchronize()
-        values.append((time.perf_counter()-started)*1000)
+    with Progress("Benchmark measured iterations", total=args.iterations) as progress:
+        for index in range(args.iterations):
+            synchronize()
+            started = time.perf_counter()
+            forward()
+            synchronize()
+            values.append((time.perf_counter()-started)*1000)
+            # Reporting runs outside every measured interval.
+            progress.update(index + 1)
     from vn_tsd.pipelines.yolo.refine import HighResolutionRefine
     from vn_tsd.pipelines.yolo.predict import PREDICTION_POLICY
     save_json(dict(checkpoint_sha256=file_hash(args.checkpoint), image_sha256=file_hash(args.image),

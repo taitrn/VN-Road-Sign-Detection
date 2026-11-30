@@ -67,7 +67,7 @@ def test_unpublished_branch_does_not_clone(tmp_path, monkeypatch):
     def run(command, **kwargs):
         calls.append(command)
         return SimpleNamespace(returncode=2)
-    monkeypatch.setattr(subprocess, "run", run)
+    monkeypatch.setattr(yolo_source, "run_streamed", run)
     with pytest.raises(RuntimeError, match="publish it manually"):
         yolo_source.checkout_source(tmp_path / "new")
     assert len(calls) == 1 and "ls-remote" in calls[0]

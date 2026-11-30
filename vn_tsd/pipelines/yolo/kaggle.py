@@ -8,7 +8,6 @@ import os
 import platform
 import shutil
 import statistics
-import subprocess
 import sys
 import uuid
 from pathlib import Path
@@ -21,6 +20,7 @@ from vn_tsd.pipelines.yolo.experiments import (
     launch_matrix, prepare_matrix, recover_run, verify_export,
 )
 from vn_tsd.utils.io import load_yaml, save_json, save_yaml
+from vn_tsd.pipelines.yolo.progress import Progress, message, reported, run_streamed
 
 MODES = ("preflight", "smoke", "single", "factorial", "final_seeds", "recover", "evaluate", "benchmark")
 TRAINING_MODES = ("smoke", "single", "factorial", "final_seeds")
@@ -30,10 +30,11 @@ METRICS = ("mAP50-95", "mAP50", "mAP75", "AR100", "AP_small", "AR100_small")
 def run_contract_tests(repo):
     """Keep notebook W&B credentials and endpoint overrides out of fixture tests."""
     environment = {key: value for key, value in os.environ.items() if not key.startswith("WANDB_")}
-    subprocess.run([sys.executable, "-m", "pytest", "-q", "-m", "not integration"],
-                   cwd=repo, env=environment, check=True)
+    run_streamed([sys.executable, "-m", "pytest", "-q", "-m", "not integration"],
+                 cwd=repo, env=environment, check=True, label="Pytest contracts")
 
 
+@reported("GPU environment verification")
 def runtime_report(*, require_two_t4=True):
     """Verify imports and CPU torchvision operators before expensive setup."""
     try:
@@ -73,12 +74,16 @@ def runtime_report(*, require_two_t4=True):
     return result
 
 
+@reported("Dataset discovery")
 def discover_dataset(preferred, input_root, cfg):
     """Validate the configured cache, or require one unambiguous compatible Input."""
     def read(path):
         selected = copy.deepcopy(cfg)
         selected.setdefault("data", {})["root"] = str(path)
-        return load_cache(selected)
+        with Progress(f"Validate dataset {path}"):
+            cache = load_cache(selected)
+        message("[dataset] " + ", ".join(f"{s}: {d['count']} images/{d['annotations']} boxes" for s, d in cache.identity["splits"].items()))
+        return cache
     preferred = Path(preferred).expanduser().resolve()
     if preferred.exists():
         try:
@@ -106,6 +111,7 @@ def discover_dataset(preferred, input_root, cfg):
     return candidates[0]
 
 
+@reported("W&B preflight")
 def configure_tracking(cfg, secret_name, *, enabled=True):
     from vn_tsd.pipelines.yolo.tracking import tracking_preflight
     if not enabled:
@@ -124,6 +130,7 @@ def configure_tracking(cfg, secret_name, *, enabled=True):
                 settings=tracking_preflight(cfg))
 
 
+@reported("Artifact export")
 def export_bundle(destination, runs, reports):
     """Copy verified artifacts into a new bundle; never overwrite previous exports."""
     destination = Path(destination).resolve()
@@ -142,6 +149,7 @@ def export_bundle(destination, runs, reports):
         if file_hash(output) != before or file_hash(source) != before:
             raise ValueError(f"Export identity changed during copy: {source}")
         manifest[relative] = dict(sha256=before, bytes=output.stat().st_size)
+        message(f"[Artifact export] copied {relative} ({output.stat().st_size} bytes)")
     for run_index, record in enumerate(runs):
         if record.get("purpose") == "smoke":
             continue
@@ -231,6 +239,7 @@ class KaggleWorkflow:
         self.steps["tracking"] = result["status"]
         return self.report("tracking_preflight.json", result)
 
+    @reported("Experiment planning")
     def planning(self):
         selected = self.settings["selected_experiment"]
         if selected not in EXPERIMENTS:
@@ -273,24 +282,25 @@ class KaggleWorkflow:
         from vn_tsd.pipelines.yolo.trainer import KhoaDetectionTrainer
         from vn_tsd.pipelines.yolo.predict import predict_batch
         cfg = self.plan[0]["cfg"]
-        publisher = build_yolo26m(cfg)
-        trainer = object.__new__(KhoaDetectionTrainer)
-        trainer.args = SimpleNamespace(cls_remap=True)
-        trainer.data = dict(nc=52, channels=3, names=dict(enumerate(self.cache.names)))
-        trainer.experiment_cfg = cfg
-        model = trainer.get_model(cfg=publisher.model.yaml, weights=publisher.model, verbose=False)
-        if not torch.equal(model.model[0].conv.weight, publisher.model.model[0].conv.weight):
-            raise RuntimeError("Pretrained backbone initialization was not retained")
-        model.to("cuda").eval()
-        with Image.open(self.cache.records["val"][0]["path"]) as image:
-            predict_batch(model, [image.convert("RGB")], conf=cfg["model"]["score_thresh"],
-                          iou=cfg["model"]["nms_thresh"], max_det=cfg["model"]["detections_per_img"])
-        del model, publisher, trainer
-        torch.cuda.empty_cache()
+        with Progress("Pretrained model and prediction preflight"):
+            publisher = build_yolo26m(cfg)
+            trainer = object.__new__(KhoaDetectionTrainer)
+            trainer.args = SimpleNamespace(cls_remap=True)
+            trainer.data = dict(nc=52, channels=3, names=dict(enumerate(self.cache.names)))
+            trainer.experiment_cfg = cfg
+            model = trainer.get_model(cfg=publisher.model.yaml, weights=publisher.model, verbose=False)
+            if not torch.equal(model.model[0].conv.weight, publisher.model.model[0].conv.weight):
+                raise RuntimeError("Pretrained backbone initialization was not retained")
+            model.to("cuda").eval()
+            with Image.open(self.cache.records["val"][0]["path"]) as image:
+                predict_batch(model, [image.convert("RGB")], conf=cfg["model"]["score_thresh"],
+                              iou=cfg["model"]["nms_thresh"], max_det=cfg["model"]["detections_per_img"])
+            del model, publisher, trainer
+            torch.cuda.empty_cache()
         probe = self.session / "ddp_preflight.json"
-        subprocess.run([sys.executable, "-m", "torch.distributed.run", "--standalone", "--nproc_per_node=2",
+        run_streamed([sys.executable, "-m", "torch.distributed.run", "--standalone", "--nproc_per_node=2",
                         "-m", "tools.yolo_preflight", "--output", str(probe), "--timeout", "90"],
-                       cwd=self.repo, check=True, timeout=180)
+                       cwd=self.repo, check=True, timeout=180, label="NCCL/DDP preflight")
         result = json.loads(probe.read_text(encoding="utf-8"))
         if result.get("status") != "completed":
             raise RuntimeError("Distributed preflight did not complete")
@@ -335,14 +345,16 @@ class KaggleWorkflow:
         save_json(dict(record, purpose="smoke"), run / "experiment.json")
         override_path = workspace / "overrides.yaml"
         save_yaml(overrides, override_path)
-        subprocess.run([sys.executable, "-m", "torch.distributed.run", "--standalone", "--nproc_per_node=2",
+        run_streamed([sys.executable, "-m", "torch.distributed.run", "--standalone", "--nproc_per_node=2",
                         "-m", "tools.run_train", "--pipeline", "yolo26m", "--runtime", "configs/runtime/kaggle.yaml",
-                        "--overrides", str(override_path), "--run-dir", str(run)], cwd=self.repo, check=True)
+                        "--overrides", str(override_path), "--run-dir", str(run)], cwd=self.repo, check=True,
+                       label=f"GPU smoke {item['experiment']} seed={cfg['seed']}")
         result = inspect_run(run)
         if result["state"] != "completed":
             raise RuntimeError("GPU smoke attempt did not pass artifact verification")
         return dict(status="completed", purpose="smoke", run_dir=str(run), scientific_result=False)
 
+    @reported("Selected workflow execution")
     def execute(self):
         try:
             if self.mode == "preflight":
@@ -380,19 +392,21 @@ class KaggleWorkflow:
         for split in self.settings["eval_splits"]:
             if split not in ("val", "test"):
                 raise ValueError("EVAL_SPLITS must contain val and/or test")
-            subprocess.run([sys.executable, "-m", "tools.run_eval", "--pipeline", "yolo26m",
+            run_streamed([sys.executable, "-m", "tools.run_eval", "--pipeline", "yolo26m",
                             "--run-dir", str(target), "--split", split, "--data-root", str(self.cache.root),
-                            "--device", "cuda"], cwd=self.repo, check=True)
+                            "--device", "cuda"], cwd=self.repo, check=True, label=f"Evaluate {run.name} split={split}")
             result = json.loads((target / f"metrics_{split}.json").read_text(encoding="utf-8"))
             self.evaluations.append(dict(source_run=str(run), split=split, checkpoint_sha256=file_hash(checkpoint), result=result))
             self.reports.extend([target / f"metrics_{split}.json", target / f"predictions_{split}.json"])
         self.reports.append(target / "resolved_config.yaml")
 
+    @reported("Discover and verify experiments")
     def management(self):
         self.inventory = discover_runs(self.root)
         self.steps["management"] = "completed"
         return self.report("inventory.json", self.inventory)
 
+    @reported("Factorial analysis")
     def analyze(self):
         runs = [r for r in self.matching() if r["state"] in ("completed", "awaiting_export")]
         planned = {(p["experiment"], p["cfg"]["seed"]) for p in self.plan}
@@ -439,6 +453,7 @@ class KaggleWorkflow:
         self.steps["analysis"] = "completed"
         return self.report("analysis.json", self.analysis)
 
+    @reported("GPU benchmarking")
     def benchmark(self):
         options = self.settings["benchmark"]
         if self.mode == "preflight" or (self.mode != "benchmark" and not options["enabled"]):
@@ -453,10 +468,10 @@ class KaggleWorkflow:
         for record in records:
             run = Path(record["run_dir"])
             output = self.session / f"benchmark_{run.name}_{uuid.uuid4().hex[:8]}.json"
-            subprocess.run([sys.executable, "-m", "tools.benchmark_yolo", "--checkpoint", str(run / "checkpoints/checkpoint_best.pt"),
+            run_streamed([sys.executable, "-m", "tools.benchmark_yolo", "--checkpoint", str(run / "checkpoints/checkpoint_best.pt"),
                             "--image", str(image), "--output", str(output), "--device", "cuda", "--precision", options["precision"],
                             "--scope", options["scope"], "--warmup", str(options["warmup"]), "--iterations", str(options["iterations"])],
-                           cwd=self.repo, check=True)
+                           cwd=self.repo, check=True, label=f"Benchmark {run.name} ({options['scope']})")
             measured = json.loads(output.read_text(encoding="utf-8"))
             signature = {key: measured[key] for key in ("device", "device_name", "precision", "batch_size", "image_size",
                                                        "image_sha256", "warmup", "iterations", "timing_scope", "prediction_policy")}
