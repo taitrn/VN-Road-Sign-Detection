@@ -2,10 +2,44 @@
 from __future__ import annotations
 
 import re
+import importlib.metadata
 import subprocess
+import sys
+import tempfile
 from pathlib import Path
 
 REPOSITORY_URL = "https://github.com/taitrn/VN-Road-Sign-Detection.git"
+
+
+def install_dependencies(repo):
+    """Install declared extras while retaining an existing torch/torchvision pair.
+
+    This bootstrap helper uses only the standard library, before project extras
+    are installed. Incompatible existing versions fail resolution instead of
+    silently replacing Kaggle's CUDA wheels.
+    """
+    retained = {}
+    for name in ("torch", "torchvision"):
+        try:
+            retained[name] = importlib.metadata.version(name)
+        except importlib.metadata.PackageNotFoundError:
+            pass
+    with tempfile.TemporaryDirectory(prefix="yolo-install-") as temporary:
+        constraint = Path(temporary) / "constraints.txt"
+        constraint.write_text("".join(f"{name}=={version}\n" for name, version in retained.items()), encoding="utf-8")
+        command = [sys.executable, "-m", "pip", "install", "-e", ".[detect,dev]"]
+        if retained:
+            command += ["--constraint", str(constraint)]
+        try:
+            subprocess.run(command, cwd=repo, check=True)
+        except subprocess.CalledProcessError:
+            raise RuntimeError("Dependency installation failed. Check Internet access and the pinned requirements. "
+                               "The existing torch/torchvision pair was constrained; use a compatible Kaggle image "
+                               "rather than replacing its CUDA wheels implicitly.") from None
+    for name, version in retained.items():
+        if importlib.metadata.version(name) != version:
+            raise RuntimeError(f"{name} changed during installation; restart with a compatible environment")
+    return dict(status="completed", extras=["detect", "dev"], retained=retained)
 
 
 def _git(path, *arguments):

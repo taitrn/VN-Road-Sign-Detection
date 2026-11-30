@@ -103,6 +103,7 @@ def test_notebook_clean_compiles_and_uses_cli_helpers():
             compile(source, f"cell-{index}", "exec")
             sources.append(source)
     source = "\n".join(sources)
-    for expected in (yolo_source.REPOSITORY_URL, 'BRANCH = "yolo"', "checkout_source", "launch_matrix", "tracking_preflight"):
+    for expected in (yolo_source.REPOSITORY_URL, 'BRANCH = "yolo"', "checkout_source", "install_dependencies",
+                     "KaggleWorkflow", "workflow.pretrained()", "workflow.tracking()", "workflow.execute()"):
         assert expected in source
     assert "git push" not in source and "torch.nn" not in source
