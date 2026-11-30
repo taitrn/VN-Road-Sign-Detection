@@ -2,21 +2,42 @@
 from __future__ import annotations
 
 import math
-import os
+import copy
+import logging
 from pathlib import Path
 
 import torch
 import torch.distributed as dist
 from ultralytics.data.dataset import YOLODataset
 from ultralytics.models.yolo.detect.train import DetectionTrainer
+from ultralytics.models.yolo.detect.val import DetectionValidator
 from ultralytics.utils.torch_utils import unwrap_model
 
 from vn_tsd.data.dataset_contract import content_hash
 from vn_tsd.pipelines.yolo.coco_eval import evaluate_model
 from vn_tsd.pipelines.yolo.model import save_checkpoint
 from vn_tsd.pipelines.yolo.refine import install_refinement
+from vn_tsd.pipelines.yolo.predict import postprocess
 from vn_tsd.utils.io import save_json
 from vn_tsd.utils.io import load_yaml
+
+
+class ValidationStopping:
+    """Use the same strict improvement rule as the team checkpoint, even at AP=0."""
+    def __init__(self, patience):
+        self.patience = patience
+        self.best_fitness = -math.inf
+        self.best_epoch = 0
+        self.possible_stop = False
+
+    def __call__(self, epoch, fitness):
+        if fitness is None or not math.isfinite(fitness):
+            raise ValueError("Early stopping requires finite validation mAP50-95")
+        if fitness > self.best_fitness:
+            self.best_fitness, self.best_epoch = fitness, epoch
+        delta = epoch - self.best_epoch
+        self.possible_stop = delta >= self.patience - 1
+        return delta >= self.patience
 
 
 def _explicit_transforms(transform, seen=None):
@@ -42,6 +63,30 @@ class ExplicitYOLODataset(YOLODataset):
         return transforms
 
 
+class ExplicitDetectionValidator(DetectionValidator):
+    """Use the same prediction policy for native loss diagnostics and shared COCO scoring."""
+    def __call__(self, *args, **kwargs):
+        self.prediction_diagnostics = {}
+        try:
+            return super().__call__(*args, **kwargs)
+        finally:
+            if self.prediction_diagnostics.get("invalid_geometry", 0):
+                logging.getLogger(__name__).warning("Native validation prediction diagnostics: %s", self.prediction_diagnostics)
+
+    def postprocess(self, preds):
+        predictions = preds[0] if isinstance(preds, tuple) else preds
+        outputs = postprocess(predictions, self._prediction_batch_size, conf=self.args.conf, iou=self.args.iou,
+                              max_det=self.args.max_det, diagnostics=self.prediction_diagnostics)
+        return [{"bboxes": rows[:, :4], "conf": rows[:, 4], "cls": rows[:, 5], "extra": rows[:, 6:]} for rows in outputs]
+
+    def preprocess(self, batch):
+        batch = super().preprocess(batch)
+        if batch["img"].shape[1:] != (3, 640, 640):
+            raise ValueError("Native validation must receive 640x640 images")
+        self._prediction_batch_size = len(batch["img"])
+        return batch
+
+
 class KhoaDetectionTrainer(DetectionTrainer):
     def __init__(self, *, experiment_cfg, cache, context, run_dir, tracking, **kwargs):
         self.experiment_cfg = experiment_cfg
@@ -62,6 +107,10 @@ class KhoaDetectionTrainer(DetectionTrainer):
             self.callbacks[event] = [handler for handler in handlers
                                      if not handler.__module__.startswith("ultralytics.utils.callbacks.wb")]
         self.add_callback("on_fit_epoch_end", self._record_epoch)
+
+    def _setup_train(self):
+        super()._setup_train()
+        self.stopper = ValidationStopping(self.args.patience)
 
     def _setup_ddp(self):
         if not dist.is_initialized() or dist.get_backend() != "nccl":
@@ -87,6 +136,12 @@ class KhoaDetectionTrainer(DetectionTrainer):
         model = super().get_model(cfg, weights, verbose)
         install_refinement(model, self.experiment_cfg["model"]["refine"]["enabled"])
         return model
+
+    def get_validator(self):
+        args = copy.copy(self.args)
+        args.nms = True
+        return ExplicitDetectionValidator(self.test_loader, save_dir=self.save_dir, args=args,
+                                          _callbacks=self.callbacks)
 
     def build_dataset(self, img_path, mode="train", batch=None):
         stride = max(int(unwrap_model(self.model).stride.max()), 32)
@@ -143,7 +198,13 @@ class KhoaDetectionTrainer(DetectionTrainer):
 
     def validate(self):
         # Native validation owns distributed loader/EMA collectives and loss diagnostics.
-        native, _ = super().validate()
+        head = self.ema.ema.model[-1]
+        end2end, xyxy = head.end2end, head.xyxy
+        try:
+            head.xyxy = False
+            native, _ = super().validate()
+        finally:
+            head.end2end, head.xyxy = end2end, xyxy
         measured = self.context.main_call(lambda: evaluate_model(self.ema.ema, self.shared_cache,
                                                                  "val", self.experiment_cfg))
         score = measured["metrics"]["mAP50-95"]

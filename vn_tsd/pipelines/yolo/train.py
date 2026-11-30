@@ -14,6 +14,7 @@ from vn_tsd.data.dataset_contract import content_hash, file_hash, load_cache, st
 from vn_tsd.data.preprocess_online import resolve_online_preprocess
 from vn_tsd.pipelines.base import BasePipeline
 from vn_tsd.pipelines.yolo.config import validate_config
+from vn_tsd.pipelines.yolo.predict import PREDICTION_POLICY
 from vn_tsd.utils.io import save_json, save_yaml
 
 
@@ -54,11 +55,13 @@ def provenance(cfg):
                                 capture_output=True, text=True, check=False)
         return result.stdout.strip() if result.returncode == 0 else "unavailable"
     return dict(python=platform.python_version(),
-                versions={name: importlib.metadata.version(name) for name in ("torch", "torchvision", "ultralytics", "pycocotools")},
+                versions={name: importlib.metadata.version(name) for name in ("torch", "torchvision", "ultralytics", "pycocotools", "wandb")},
                 git_commit=git("rev-parse", "HEAD"), git_status=git("status", "--porcelain"),
                 config_sha256=content_hash(cfg), local_rank=os.environ.get("LOCAL_RANK"),
                 source_sha256=content_hash(source_hashes), source_files=source_hashes,
-                world_size=int(os.environ.get("WORLD_SIZE", "1")))
+                world_size=int(os.environ.get("WORLD_SIZE", "1")),
+                prediction_policy=PREDICTION_POLICY,
+                stopping_policy="strict-validation-improvement-v2")
 
 
 class YOLOPipeline(BasePipeline):
@@ -79,8 +82,14 @@ class YOLOPipeline(BasePipeline):
             def prepare():
                 nonlocal started
                 self.run_dir.mkdir(parents=True, exist_ok=True)
-                if any((self.run_dir / name).exists() for name in ("resolved_config.yaml", "metrics.json", "native", ".dataset")):
+                allowed = {"logs", "figures", "checkpoints", "experiment.json"}
+                if (any(p.name not in allowed for p in self.run_dir.iterdir())
+                        or any(any((self.run_dir / name).iterdir()) for name in ("logs", "figures", "checkpoints")
+                               if (self.run_dir / name).is_dir())):
                     raise FileExistsError("Use a fresh run directory; existing results will not be overwritten")
+                # Exclusive claim also protects direct CLI launches racing for the same path.
+                with (self.run_dir / "run_started.json").open("x", encoding="utf-8") as stream:
+                    json.dump(dict(config_sha256=content_hash(self.cfg)), stream)
                 save_yaml(self.cfg, self.run_dir / "resolved_config.yaml")
                 started = True
             context.main_call(prepare)
@@ -108,57 +117,38 @@ class YOLOPipeline(BasePipeline):
                                                  weights=builder.model if self.cfg["model"]["pretrained"] else None,
                                                  verbose=context.main)
                 if context.main:
+                    import torch
+                    from vn_tsd.pipelines.yolo.refine import HighResolutionRefine
                     record = dict(arguments=args, online=resolve_online_preprocess(self.cfg),
                                   normalization="RGB uint8 / 255 exactly once; mandatory for all experiments",
                                   global_batch=self.cfg["train"]["batch_size"], accumulation=1,
-                                  trainable_parameters=sum(p.numel() for p in trainer.model.parameters() if p.requires_grad))
+                                  trainable_parameters=sum(p.numel() for p in trainer.model.parameters() if p.requires_grad),
+                                  refinement_parameters=sum(sum(p.numel() for p in m.branch.parameters()) + m.alpha.numel()
+                                                            for m in trainer.model.modules() if isinstance(m, HighResolutionRefine)),
+                                  cuda=torch.version.cuda,
+                                  gpus=[torch.cuda.get_device_name(i) for i in range(torch.cuda.device_count())])
                     weights = Path(self.cfg.get("runtime_cfg", {}).get("yolo_pretrained") or self.cfg["model"]["weights"])
                     record["initialization_sha256"] = file_hash(weights) if weights.is_file() else None
                     save_json(record, self.run_dir / "effective_config.json")
+                    from vn_tsd.pipelines.yolo.experiments import record_cli_attempt
+                    record_cli_attempt(self.run_dir, self.cfg, cache, record,
+                                       json.loads((self.run_dir / "provenance.json").read_text(encoding="utf-8")))
                 return trainer
             # Native setup/training owns internal collectives; let torchrun supervise
             # a hard failure rather than catching it inside an unmatched collective.
             trainer = setup()
             trainer.train()
             def finalize():
+                from vn_tsd.pipelines.yolo.experiments import complete_run
                 checkpoint = self.run_dir / "checkpoints/checkpoint_best.pt"
-                result = self.evaluate(split="val", data_root=cache.root)
-                metrics = dict(status="finalizing", pipeline=self.name, primary_metric="mAP50-95",
-                               best_epoch=trainer.best_epoch, val=result["metrics"], extended=result["extended"],
+                trained = dict(best_epoch=trainer.best_epoch,
+                               successful_updates=trainer.successful_updates,
+                               amp_skipped_updates=trainer.skipped_updates,
                                checkpoint_sha256=file_hash(checkpoint),
-                               initialization="publisher-pretrained" if self.cfg["model"]["pretrained"] else "random-smoke",
-                               test_status="not_run", successful_updates=trainer.successful_updates,
-                               amp_skipped_updates=trainer.skipped_updates)
-                save_json(metrics, self.run_dir / "metrics.json")
-                if self.cfg["eval"]["auto_eval_test"]:
-                    metrics["test_status"] = "running"
-                    save_json(metrics, self.run_dir / "metrics.json")
-                    tested = self.evaluate(split="test", data_root=cache.root)
-                    metrics.update(test_status="completed", test=tested["metrics"],
-                                   test_extended=tested["extended"])
-                    tracking.log_evaluation("test", tested)
-                metrics["status"] = "completed"
-                save_json(metrics, self.run_dir / "metrics.json")
-                save_json(dict(pipeline=self.name, seed=self.cfg["seed"], best_epoch=trainer.best_epoch,
-                               config_sha256=content_hash(self.cfg), checkpoint_sha256=metrics["checkpoint_sha256"],
-                               class_map_sha256=cache.identity["class_map_sha256"],
-                               split_hashes={s: d["sha256"] for s, d in cache.identity["splits"].items()},
-                               prediction_coordinates="original-image pixel xyxy", checkpoint_schema="vn-tsd-yolo-inference-v1",
-                               initialization=metrics["initialization"], supports_training_resume=False),
-                          self.run_dir / "handoff_manifest.json")
-                (self.run_dir / "README_inference.md").write_text(
-                    "# Inference handoff\n\nInstall the matching source commit with `python -m pip install -e \".[detect]\"`. "
-                    "Use `python -m tools.run_predict --checkpoint checkpoints/checkpoint_best.pt --image IMAGE --output predictions.json` "
-                    "from the source repository, adjusting checkpoint paths to this extracted run. "
-                    "Outputs use original-image pixel xyxy boxes and zero-based class IDs. "
-                    "Use the safe team loader, not native YOLO(checkpoint). This is an inference checkpoint; resume is unsupported. "
-                    "Class names, initialization, versions, hashes, and validation selection are recorded in the accompanying JSON files. "
-                    "Random-smoke runs demonstrate functionality only. No improvement claim is implied.\n", encoding="utf-8")
-                tracking.finish(True)
-                if self.cfg.get("outputs", {}).get("zip_after_train", True):
-                    from vn_tsd.runtime.pack import zip_run_dir
-                    zip_run_dir(self.run_dir)
-                return metrics
+                               config_sha256=content_hash(self.cfg),
+                               supports_training_resume=False)
+                save_json(trained, self.run_dir / "training_complete.json")
+                return complete_run(self, trained, cache, tracking)
             metrics = context.main_call(finalize)
             success = True
             return metrics
@@ -166,7 +156,7 @@ class YOLOPipeline(BasePipeline):
             if context.main and started:
                 save_json(dict(status="failed", error=f"{type(error).__name__}: {error}"), self.run_dir / "failure.json")
                 metrics_path = self.run_dir / "metrics.json"
-                if metrics_path.is_file():
+                if metrics_path.is_file() and not (self.run_dir / "completion.json").is_file():
                     saved = json.loads(metrics_path.read_text(encoding="utf-8"))
                     saved["status"] = "failed"
                     if saved.get("test_status") == "running":

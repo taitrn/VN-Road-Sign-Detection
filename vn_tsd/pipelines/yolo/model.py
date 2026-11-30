@@ -72,6 +72,8 @@ def load_checkpoint(path: str | Path, device: str = "cpu"):
     model = DetectionModel(architecture, nc=52, ch=3, verbose=False)
     install_refinement(model, metadata["resolved_config"]["model"]["refine"]["enabled"])
     model.load_state_dict(payload["state_dict"], strict=True)
+    if any(not torch.isfinite(value).all() for value in model.state_dict().values() if value.is_floating_point()):
+        raise ValueError("Nonfinite checkpoint weights")
     model.names = dict(enumerate(names))
     model.to(device).float().eval()
     return model, metadata

@@ -27,6 +27,24 @@ def test_ddp_rejects_cpu_before_starting(monkeypatch):
         Context({"device": "cpu"})
 
 
+def test_remote_rank_failure_propagates_without_a_final_barrier(monkeypatch):
+    import types
+    context = Context({"device": "cpu"})
+    context.world = 2
+    fake_torch = types.ModuleType("torch")
+    fake_dist = types.ModuleType("torch.distributed")
+    def gather(destination, local):
+        destination[:] = [local, "rank 1: ValueError: remote fixture failure"]
+    fake_dist.all_gather_object = gather
+    fake_torch.distributed = fake_dist
+    monkeypatch.setitem(sys.modules, "torch", fake_torch)
+    monkeypatch.setitem(sys.modules, "torch.distributed", fake_dist)
+    with pytest.raises(RuntimeError, match="rank 1.*remote fixture failure"):
+        context.phase(lambda: None)
+    # No owned group: close neither imports a real CUDA runtime nor waits at a barrier.
+    context.close()
+
+
 def test_protocol_pins_checkpoint_and_rejects_changes(cache_cfg, tmp_path):
     cfg = validate_config(cache_cfg)
     run = tmp_path / "run"
@@ -60,9 +78,11 @@ def test_only_main_rank_starts_one_online_tracker(cache_cfg, tmp_path, monkeypat
     def initialize(**kwargs):
         calls.append(("init", kwargs))
         return Run()
-    fake = SimpleNamespace(run=None, init=initialize, Settings=lambda **kwargs: kwargs)
+    fake = SimpleNamespace(run=None, init=initialize, Settings=lambda **kwargs: kwargs,
+                           Api=lambda **kwargs: SimpleNamespace(viewer={"username": "fixture"}))
     monkeypatch.setitem(sys.modules, "wandb", fake)
     monkeypatch.setenv("WANDB_MODE", "online")
+    monkeypatch.setenv("WANDB_API_KEY", "fixture-only")
     worker = Tracking(cfg, tmp_path, False)
     worker.start()
     assert not calls

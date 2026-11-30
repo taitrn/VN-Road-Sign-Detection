@@ -88,3 +88,70 @@ def test_native_validation_keeps_640_cache_geometry(cache_cfg, tmp_path):
     trainer.data = dict(nc=52, channels=3, names=dict(enumerate(cache.names)))
     dataset = trainer.build_dataset(str(staged.parent / "images/val"), mode="val", batch=2)
     assert tuple(dataset[0]["img"].shape) == (3, 640, 640)
+
+
+def test_zero_ap_plateau_uses_checkpoint_patience():
+    from vn_tsd.pipelines.yolo.trainer import ValidationStopping
+    stopper = ValidationStopping(2)
+    assert not stopper(1, 0.0)
+    assert not stopper(2, 0.0) and stopper.possible_stop
+    assert stopper(3, 0.0) and stopper.best_epoch == 1
+    assert not stopper(4, .1) and stopper.best_epoch == 4
+
+
+def test_native_validator_uses_shared_geometry_policy():
+    from vn_tsd.pipelines.yolo.trainer import ExplicitDetectionValidator
+    validator = object.__new__(ExplicitDetectionValidator)
+    validator._prediction_batch_size = 1
+    validator.prediction_diagnostics = {}
+    validator.args = SimpleNamespace(conf=.001, iou=.5, max_det=100)
+    raw = torch.zeros(1, 56, 2)
+    raw[0, :4, 0] = torch.tensor([10, 10, -1, 1])
+    raw[0, :4, 1] = torch.tensor([20, 20, .01, .01])
+    raw[0, 4] = .9
+    output = validator.postprocess((raw, {}))[0]
+    assert len(output["bboxes"]) == 1
+    assert validator.prediction_diagnostics["invalid_geometry"] == 1
+
+
+@pytest.mark.parametrize("enabled", [False, True])
+def test_effective_augmentation_graph_and_off_identity(cache_cfg, tmp_path, enabled):
+    import numpy as np
+    from ultralytics.cfg import get_cfg
+    from vn_tsd.data.dataset_contract import load_cache, stage_training_cache
+    from vn_tsd.pipelines.yolo.config import validate_config
+    from vn_tsd.pipelines.yolo.train import training_arguments
+    from vn_tsd.pipelines.yolo.trainer import KhoaDetectionTrainer
+    cache_cfg["online_preprocess"]["enabled"] = enabled
+    cfg = validate_config(cache_cfg)
+    cache = load_cache(cfg)
+    staged = stage_training_cache(cache, tmp_path / "stage")
+    trainer = object.__new__(KhoaDetectionTrainer)
+    trainer.args = get_cfg(overrides=training_arguments(cfg, staged, tmp_path, 1))
+    trainer.model = SimpleNamespace(stride=torch.tensor([8, 16, 32]))
+    trainer.data = dict(nc=52, channels=3, names=dict(enumerate(cache.names)))
+    dataset = trainer.build_dataset(str(staged.parent / "images/train"), mode="train", batch=2)
+    def visit(transform, seen=None):
+        seen = set() if seen is None else seen
+        if id(transform) in seen:
+            return []
+        seen.add(id(transform))
+        nodes = [transform]
+        for child in getattr(transform, "transforms", []):
+            nodes.extend(visit(child, seen))
+        if getattr(transform, "pre_transform", None) is not None:
+            nodes.extend(visit(transform.pre_transform, seen))
+        return nodes
+    nodes = visit(dataset.transforms)
+    assert not any(type(node).__name__ == "Albumentations" for node in nodes)
+    assert all(node.p == 0 for node in nodes if type(node).__name__ == "RandomFlip")
+    assert dataset.mosaic_probability == float(enabled)
+    if not enabled:
+        sample = dataset[0]
+        with Image.open(staged.parent / "images/train/0.png") as image:
+            original = torch.from_numpy(np.asarray(image.convert("RGB")).copy()).permute(2, 0, 1)
+        assert torch.equal(sample["img"], original)
+        assert sample["bboxes"].flatten().tolist() == pytest.approx([.5, .5, .05, .05])
+    dataset.close_mosaic(hyp=trainer.args)
+    assert not any(type(node).__name__ == "Albumentations" for node in visit(dataset.transforms))
+    assert dataset.mosaic_probability == 0

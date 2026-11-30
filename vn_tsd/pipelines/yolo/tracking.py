@@ -1,7 +1,44 @@
 """Explicit, rank-zero W&B tracking without native duplicate integrations."""
 from __future__ import annotations
 import os
+from urllib.parse import urlsplit
 from vn_tsd.utils.io import save_json
+
+
+def tracking_settings(cfg):
+    """Resolve explicit runtime overrides, environment, then team defaults."""
+    runtime, project = cfg.get("runtime_cfg", {}), cfg["project"]
+    settings = {key: runtime.get(f"wandb_{key}") or os.environ.get(f"WANDB_{key.upper()}")
+                or project.get(f"wandb_{key}") for key in ("base_url", "entity", "project")}
+    host = str(settings["base_url"] or "https://api.forge.coreweave.com").rstrip("/")
+    if host == "https://forge.coreweave.com":
+        host = "https://api.forge.coreweave.com"
+    url = urlsplit(host)
+    if url.scheme not in ("http", "https") or not url.netloc or url.username or url.password or url.query or url.fragment:
+        raise ValueError("W&B base URL must be an HTTP(S) endpoint without credentials or query parameters")
+    settings["base_url"] = host
+    if any(not isinstance(settings[key], str) or not settings[key].strip() for key in ("entity", "project")):
+        raise ValueError("W&B entity and project must be explicit nonempty names")
+    return settings
+
+
+def tracking_preflight(cfg, *, timeout=15):
+    """Authenticate a read-only viewer query; never create a connectivity-test run."""
+    if os.environ.get("WANDB_MODE", "online") != "online":
+        raise ValueError("Required W&B tracking cannot use offline/disabled mode")
+    settings = tracking_settings(cfg)
+    key = os.environ.get("WANDB_API_KEY", "").strip()
+    if not key:
+        raise ValueError("Set WANDB_API_KEY through the environment or Kaggle Secrets")
+    import wandb
+    try:
+        api = wandb.Api(overrides=settings, api_key=key, timeout=timeout)
+        if not api.viewer:
+            raise RuntimeError("No authenticated viewer")
+    except Exception as error:
+        raise RuntimeError(f"W&B authentication/connectivity failed ({type(error).__name__}); "
+                           "check the configured endpoint, network access, API key, and team permissions") from None
+    return settings
 
 
 class Tracking:
@@ -12,19 +49,23 @@ class Tracking:
     def start(self):
         if not self.main or not self.cfg["train"]["require_wandb"]:
             return
-        if os.environ.get("WANDB_MODE", "online") != "online":
-            raise ValueError("Required W&B tracking cannot use offline/disabled mode")
+        settings = tracking_preflight(self.cfg)
         import wandb
         if wandb.run is not None:
             raise RuntimeError("Finish the existing W&B run before starting an experiment")
-        project = self.cfg["project"]
-        host = project.get("wandb_base_url", "https://api.forge.coreweave.com").rstrip("/")
-        if host == "https://forge.coreweave.com":
-            host = "https://api.forge.coreweave.com"
-        self.run = wandb.init(entity=project["wandb_entity"], project=project["wandb_project"],
-                              name=self.cfg["train"]["run_name"], config=self.cfg,
-                              dir=str(self.run_dir), mode="online", settings=wandb.Settings(base_url=host))
-        save_json(dict(id=self.run.id, url=self.run.url, api_base_url=host), self.run_dir / "wandb_run.json")
+        try:
+            self.run = wandb.init(entity=settings["entity"], project=settings["project"],
+                                  name=self.cfg["train"]["run_name"], config=self.cfg,
+                                  dir=str(self.run_dir), mode="online",
+                                  settings=wandb.Settings(base_url=settings["base_url"], init_timeout=60))
+            if self.run is None:
+                raise RuntimeError("W&B did not return an online run")
+            save_json(dict(id=self.run.id, url=self.run.url, api_base_url=settings["base_url"],
+                           entity=settings["entity"], project=settings["project"]), self.run_dir / "wandb_run.json")
+        except Exception:
+            self.run = self.run or wandb.run
+            self.finish(False)
+            raise RuntimeError("W&B run initialization failed; verify endpoint and project permissions") from None
 
     def log(self, row):
         if self.run is not None:
@@ -42,5 +83,6 @@ class Tracking:
 
     def finish(self, success):
         if self.run is not None:
-            self.run.finish(exit_code=0 if success else 1)
+            run = self.run
             self.run = None
+            run.finish(exit_code=0 if success else 1)

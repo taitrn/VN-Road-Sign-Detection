@@ -5,6 +5,7 @@ import sys
 from types import SimpleNamespace
 from pathlib import Path
 import pytest
+from PIL import Image
 
 torch = pytest.importorskip("torch")
 pytest.importorskip("ultralytics")
@@ -12,6 +13,8 @@ pytest.importorskip("pycocotools")
 from vn_tsd.pipelines.yolo.train import YOLOPipeline
 from vn_tsd.pipelines.yolo.protocol import lock_run_protocol
 from vn_tsd.data.dataset_contract import file_hash
+from vn_tsd.pipelines.yolo.config import validate_config
+from vn_tsd.pipelines.yolo.experiments import claim_attempt, inspect_run, recover_run
 
 
 @pytest.mark.integration
@@ -39,7 +42,8 @@ def test_real_cpu_training_reload_eval_and_prediction(cache_cfg, tmp_path, refin
         initial["weight"] = model.model[0].conv.weight.detach().clone()
         return model
     monkeypatch.setattr(KhoaDetectionTrainer, "get_model", capture_initial)
-    run = tmp_path / "run"
+    experiment = "yolo_refine_on" if refine else "yolo_baseline_off"
+    run = claim_attempt(tmp_path / "attempts", experiment, validate_config(cache_cfg), {"source": "cpu-fixture"})
     root = Path(cache_cfg["data"]["root"])
     before = {p: file_hash(p) for p in root.rglob("*") if p.is_file()}
     result = YOLOPipeline(cache_cfg, run).fit()
@@ -60,11 +64,37 @@ def test_real_cpu_training_reload_eval_and_prediction(cache_cfg, tmp_path, refin
     assert any("model.16.alpha" in key for key in keys) == refine
     assert not torch.equal(keys["model.0.conv.weight"].float(), initial["weight"].float())
     # New interpreter proves reconstruction needs no in-memory patched model.
-    code = "import torch,sys; torch.set_num_threads(2); from PIL import Image; from vn_tsd.pipelines.yolo.predict import predict_image; r=predict_image(Image.new('RGB',(1280,720)),sys.argv[1],conf=0.99); assert r['mode']=='real' and r['image_size']==[1280,720]; print('reload-ok')"
+    from vn_tsd.pipelines.yolo.predict import predict_image
+    expected = predict_image(Image.new("RGB", (1280, 720)), checkpoint, conf=0.0)
+    assert expected["boxes"]  # Compare actual detections, rather than two empty outputs.
+    code = "import torch,sys,json; torch.set_num_threads(2); from PIL import Image; from vn_tsd.pipelines.yolo.predict import predict_image; r=predict_image(Image.new('RGB',(1280,720)),sys.argv[1],conf=0.0); assert r['mode']=='real' and r['image_size']==[1280,720]; print('reload-boxes:'+json.dumps(r['boxes']))"
     process = subprocess.run([sys.executable, "-c", code, str(checkpoint)], capture_output=True, text=True, timeout=90)
     assert process.returncode == 0, process.stdout + process.stderr
-    assert "reload-ok" in process.stdout
+    actual = json.loads(next(line.split("reload-boxes:", 1)[1] for line in process.stdout.splitlines() if line.startswith("reload-boxes:")))
+    assert actual == expected["boxes"]
     checkpoint_hash = file_hash(checkpoint)
+    assert inspect_run(run)["state"] == ("awaiting_export" if auto_test and not refine else "completed")
+    if refine:
+        # Recover a missing post-training stage using the real checkpoint, without training again.
+        from vn_tsd.utils.io import save_json
+        (run / "completion.json").unlink()
+        (run / "metrics_test.json").unlink()
+        save_json(dict(status="failed", error="fixture interrupted post-training evaluation"), run / "failure.json")
+        original_fit = YOLOPipeline.fit
+        def forbidden_training(*args, **kwargs):
+            raise AssertionError("Recovery must not train")
+        monkeypatch.setattr(YOLOPipeline, "fit", forbidden_training)
+        assert recover_run(run, data_root=root, device="cpu")["state"] == "completed"
+        monkeypatch.setattr(YOLOPipeline, "fit", original_fit)
+        assert list(run.glob("failure_previous_*.json"))
+        assert file_hash(checkpoint) == checkpoint_hash
+        from vn_tsd.pipelines.yolo.model import load_checkpoint
+        floating = next(value for value in payload["state_dict"].values() if value.is_floating_point())
+        floating.flatten()[0] = float("nan")
+        corrupt = tmp_path / "nonfinite.pt"
+        torch.save(payload, corrupt)
+        with pytest.raises(ValueError, match="Nonfinite checkpoint"):
+            load_checkpoint(corrupt)
     tested = YOLOPipeline(cache_cfg, run).evaluate("test", device="cpu")
     assert tested["split"] == "test" and file_hash(checkpoint) == checkpoint_hash
     if auto_test:
@@ -80,7 +110,8 @@ def test_real_cpu_training_reload_eval_and_prediction(cache_cfg, tmp_path, refin
     assert (run / "metrics.json").read_bytes() == original
 
 
-def test_post_training_test_failure_fails_run_and_prevents_packaging(cache_cfg, tmp_path, monkeypatch):
+@pytest.mark.parametrize("phase", ["test", "export"])
+def test_post_training_failure_retains_recoverable_stage(cache_cfg, tmp_path, monkeypatch, phase):
     # Isolate completion orchestration; the parameterized integration test above
     # exercises actual training and model evaluation.
     from vn_tsd.pipelines.yolo import model as model_module, trainer as trainer_module
@@ -98,16 +129,24 @@ def test_post_training_test_failure_fails_run_and_prevents_packaging(cache_cfg, 
             path.parent.mkdir(parents=True)
             path.write_bytes(b"completion-orchestration-fixture")
     def evaluate(self, split="test", **kwargs):
-        if split == "test":
+        if split == "test" and phase == "test":
             raise ValueError("fixture test evaluation failed")
-        return dict(metrics={"mAP50-95": 0.1}, extended={})
+        from vn_tsd.utils.io import save_json
+        result = dict(metrics={"mAP50-95": 0.1}, extended={})
+        save_json(result, run / f"metrics_{split}.json")
+        save_json([], run / f"predictions_{split}.json")
+        return result
+    def package(run_dir):
+        packed.append(run_dir)
+        raise ValueError("fixture export failed")
     monkeypatch.setattr(model_module, "build_yolo26m", lambda cfg: SimpleNamespace(model=SimpleNamespace(yaml={})))
     monkeypatch.setattr(trainer_module, "KhoaDetectionTrainer", FakeTrainer)
     monkeypatch.setattr(YOLOPipeline, "evaluate", evaluate)
-    monkeypatch.setattr("vn_tsd.runtime.pack.zip_run_dir", packed.append)
-    with pytest.raises(RuntimeError, match="fixture test evaluation failed"):
+    monkeypatch.setattr("vn_tsd.runtime.pack.zip_run_dir", package)
+    with pytest.raises(RuntimeError, match=f"fixture {phase}"):
         YOLOPipeline(cache_cfg, run).fit()
-    assert not packed
+    assert len(packed) == int(phase == "export")
     assert json.loads((run / "failure.json").read_text())["status"] == "failed"
     saved = json.loads((run / "metrics.json").read_text())
-    assert saved["status"] == saved["test_status"] == "failed"
+    assert saved["status"] == saved["test_status"] == ("failed" if phase == "test" else "completed")
+    assert (run / "completion.json").exists() == (phase == "export")
