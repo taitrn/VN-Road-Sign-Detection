@@ -5,6 +5,7 @@ import csv
 import hashlib
 import json
 import math
+import io
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -140,12 +141,13 @@ def load_cache(cfg: dict[str, Any], splits: tuple[str, ...] = SPLITS) -> Process
             label = label_map[image.stem]
             if not image.resolve().is_relative_to(root) or not label.resolve().is_relative_to(root):
                 raise ValueError("Image/label symlinks must remain inside the source cache")
-            with Image.open(image) as decoded:
+            image_bytes = image.read_bytes()
+            with Image.open(io.BytesIO(image_bytes)) as decoded:
                 if decoded.size != (640, 640):
                     raise ValueError(f"Expected 640x640 image: {image}")
                 decoded.convert("RGB").load()
             boxes = parse_labels(label)
-            image_digest, label_digest = file_hash(image), file_hash(label)
+            image_digest, label_digest = hashlib.sha256(image_bytes).hexdigest(), file_hash(label)
             if image_digest in seen and seen[image_digest] != split:
                 raise ValueError("Byte-identical images across splits")
             seen[image_digest] = split
@@ -174,9 +176,13 @@ def stage_training_cache(cache: ProcessedCache, staging: str | Path) -> Path:
     for split, records in cache.records.items():
         (staging / "images" / split).mkdir(parents=True)
         (staging / "labels" / split).mkdir(parents=True)
-        for record in records:
-            shutil.copy2(record["path"], staging / "images" / split / record["path"].name)
-            shutil.copy2(record["label_path"], staging / "labels" / split / record["label_path"].name)
+        for record, expected in zip(records, cache.identity["splits"][split]["manifest"]):
+            for key, folder, digest_key in (("path", "images", "image_sha256"), ("label_path", "labels", "label_sha256")):
+                source = record[key]
+                destination = staging / folder / split / source.name
+                shutil.copy2(source, destination)
+                if file_hash(destination) != expected[digest_key]:
+                    raise ValueError(f"Dataset changed during staging: {source}")
     save_yaml(dict(path=staging.as_posix(), train="images/train", val="images/val", test="images/test",
                    nc=52, names=cache.names), staging / "data.yaml")
     return staging / "data.yaml"

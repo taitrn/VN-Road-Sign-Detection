@@ -15,7 +15,7 @@ PREDICTION_POLICY = "one2many-fp32-classwise-nms-valid-geometry-v2"
 
 
 def postprocess(predictions, batch_size: int, *, conf=0.001, iou=0.5, max_det=100,
-                diagnostics=None):
+                diagnostics=None, grouped_nms=True):
     """Filter decoded BCN xywh candidates before class-aware NMS.
 
     YOLO26 reg_max=1 uses direct, unconstrained distances. Finite decoded
@@ -31,22 +31,27 @@ def postprocess(predictions, batch_size: int, *, conf=0.001, iou=0.5, max_det=10
     if not 0 <= conf <= 1 or not 0 <= iou <= 1 or isinstance(max_det, bool) or not isinstance(max_det, int) or max_det < 1:
         raise ValueError("Invalid prediction thresholds or detection limit")
     predictions = predictions.float()
-    if not torch.isfinite(predictions).all():
+    decoded = predictions.transpose(1, 2)
+    centers, extents = decoded[:, :, :2], decoded[:, :, 2:4]
+    all_boxes = torch.cat((centers - extents / 2, centers + extents / 2), 2)
+    checks = torch.stack((torch.isfinite(predictions).all(),
+                          ((predictions[:, 4:] >= 0) & (predictions[:, 4:] <= 1)).all(),
+                          torch.isfinite(all_boxes).all())).tolist()
+    if not checks[0]:
         raise ValueError("Nonfinite model prediction before NMS")
-    scores = predictions[:, 4:]
-    if ((scores < 0) | (scores > 1)).any():
+    if not checks[1]:
         raise ValueError("Model class probabilities must be in [0,1]")
-    result, rejected = [], []
-    for image_index, prediction in enumerate(predictions.transpose(1, 2)):
-        confidence, labels = prediction[:, 4:].max(1)
-        candidate = confidence > conf
-        center, extent = prediction[:, :2], prediction[:, 2:4]
-        boxes = torch.cat((center - extent / 2, center + extent / 2), 1)
-        if not torch.isfinite(boxes).all():
-            raise ValueError("Nonfinite decoded box coordinates")
-        valid = (extent > 0).all(1) & (boxes[:, 2:] > boxes[:, :2]).all(1)
-        rejected.append(int((candidate & ~valid).sum()))
-        if diagnostics is not None and rejected[-1]:
+    if not checks[2]:
+        raise ValueError("Nonfinite decoded box coordinates")
+    all_confidence, all_labels = decoded[:, :, 4:].max(2)
+    all_candidate = all_confidence > conf
+    all_valid = (extents > 0).all(2) & (all_boxes[:, :, 2:] > all_boxes[:, :, :2]).all(2)
+    rejected = (all_candidate & ~all_valid).sum(1).tolist()
+    result = []
+    for image_index, prediction in enumerate(decoded):
+        confidence, labels = all_confidence[image_index], all_labels[image_index]
+        boxes, valid, candidate = all_boxes[image_index], all_valid[image_index], all_candidate[image_index]
+        if diagnostics is not None and rejected[image_index]:
             examples = diagnostics.setdefault("invalid_geometry_examples", [])
             for index in (candidate & ~valid).nonzero().flatten()[:max(0, 3-len(examples))].tolist():
                 examples.append(dict(image_index=diagnostics.get("images", 0) + image_index,
@@ -57,8 +62,15 @@ def postprocess(predictions, batch_size: int, *, conf=0.001, iou=0.5, max_det=10
         selected = selected[confidence[selected].argsort(descending=True)[:30000]]
         kept = []
         # Separate classes avoid coordinate-offset rounding that can erase tiny boxes.
-        for label in labels[selected].unique():
-            group = selected[labels[selected] == label]
+        if grouped_nms:
+            # One host transfer for class boundaries, instead of a CUDA nonzero per class.
+            # Keep original coordinates and within-class order, including confidence ties.
+            grouped = selected[labels[selected].argsort(stable=True)]
+            counts = torch.bincount(labels[selected], minlength=52).cpu().tolist()
+            groups = grouped.split([count for count in counts if count])
+        else:
+            groups = [selected[labels[selected] == label] for label in labels[selected].unique()]
+        for group in groups:
             kept.append(group[nms(boxes[group], confidence[group], iou)])
         indices = torch.cat(kept) if kept else selected
         indices = indices[confidence[indices].argsort(descending=True)[:max_det]]
@@ -94,7 +106,7 @@ def original_box(xyxy, scale, padding, size):
 
 
 def predict_batch(model, images: list[Image.Image], *, conf=0.001, iou=0.5, max_det=100,
-                  diagnostics=None):
+                  diagnostics=None, grouped_nms=True):
     import torch
     if not images:
         return []
@@ -104,6 +116,15 @@ def predict_batch(model, images: list[Image.Image], *, conf=0.001, iou=0.5, max_
     if any(array.shape != (640, 640, 3) for array in arrays):
         raise ValueError("predict_batch expects already-letterboxed 640x640 RGB images")
     batch = torch.from_numpy(np.stack(arrays)).permute(0,3,1,2).to(device=device, dtype=dtype) / 255
+    return predict_tensor(model, batch, conf=conf, iou=iou, max_det=max_det,
+                          diagnostics=diagnostics, grouped_nms=grouped_nms)
+
+
+def predict_tensor(model, batch, *, conf=0.001, iou=0.5, max_det=100, diagnostics=None,
+                   grouped_nms=True):
+    """Predict an already normalized RGB batch, shared by pinned evaluation loaders."""
+    import torch
+    batch_size = len(batch)
     flags = [(module, module.training) for module in model.modules()]
     head = model.model[-1]
     if getattr(head, "nc", None) != 52 or getattr(head, "cv2", None) is None:
@@ -117,20 +138,23 @@ def predict_batch(model, images: list[Image.Image], *, conf=0.001, iou=0.5, max_
         with torch.inference_mode():
             raw = model(batch)
             predictions = raw[0] if isinstance(raw, tuple) else raw
-            outputs = postprocess(predictions, len(images), conf=conf, iou=iou,
-                                  max_det=max_det, diagnostics=diagnostics)
+            outputs = postprocess(predictions, batch_size, conf=conf, iou=iou,
+                                  max_det=max_det, diagnostics=diagnostics, grouped_nms=grouped_nms)
         result = []
-        for output in outputs:
+        # One device-to-host transfer for the batch rather than one per image.
+        lengths = [len(output) for output in outputs]
+        cpu_outputs = torch.cat(outputs).detach().cpu().split(lengths)
+        for output in cpu_outputs:
             if not torch.isfinite(output).all():
                 raise ValueError("Nonfinite model prediction")
             boxes = []
-            for row in output.detach().cpu().tolist():
+            for row in output.tolist():
                 x1, y1, x2, y2, score, label = row[:6]
                 if not 0 <= int(label) < 52 or int(label) != label or x2 <= x1 or y2 <= y1:
                     raise ValueError("Invalid model prediction")
                 boxes.append(dict(xyxy=[x1,y1,x2,y2], score=score, label=int(label)))
             result.append(boxes)
-        if len(result) != len(images):
+        if len(result) != batch_size:
             raise ValueError("Prediction coverage mismatch")
         return result
     finally:

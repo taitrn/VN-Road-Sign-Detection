@@ -274,6 +274,7 @@ class KaggleWorkflow:
                      train=dict(p["cfg"]["train"], **({"epochs": self.settings["smoke_epochs"], "close_mosaic": 0,
                                  "amp": self.settings.get("smoke_precision", "amp") == "amp"} if self.mode in SMOKE_MODES else {})),
                      evaluation=p["cfg"]["eval"], refine=p["cfg"]["model"]["refine"],
+                     performance=p["cfg"].get("runtime_cfg", {}),
                      online=p["cfg"]["online_preprocess"], purpose="smoke" if self.mode in SMOKE_MODES else "scientific",
                      smoke_images_per_split=self.settings["smoke_images_per_split"] if self.mode in SMOKE_MODES else None) for p in self.plan]
         if self.mode == "diagnostic_smoke":

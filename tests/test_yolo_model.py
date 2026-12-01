@@ -84,6 +84,8 @@ def test_native_validation_keeps_640_cache_geometry(cache_cfg, tmp_path):
     staged = stage_training_cache(cache, tmp_path / "staged")
     trainer = object.__new__(KhoaDetectionTrainer)
     trainer.args = get_cfg()
+    from vn_tsd.pipelines.yolo.performance import settings
+    trainer.performance = settings(cache_cfg)
     trainer.model = SimpleNamespace(stride=torch.tensor([8, 16, 32]))
     trainer.data = dict(nc=52, channels=3, names=dict(enumerate(cache.names)))
     dataset = trainer.build_dataset(str(staged.parent / "images/val"), mode="val", batch=2)
@@ -128,6 +130,8 @@ def test_effective_augmentation_graph_and_off_identity(cache_cfg, tmp_path, enab
     staged = stage_training_cache(cache, tmp_path / "stage")
     trainer = object.__new__(KhoaDetectionTrainer)
     trainer.args = get_cfg(overrides=training_arguments(cfg, staged, tmp_path, 1))
+    from vn_tsd.pipelines.yolo.performance import settings
+    trainer.performance = settings(cfg)
     trainer.model = SimpleNamespace(stride=torch.tensor([8, 16, 32]))
     trainer.data = dict(nc=52, channels=3, names=dict(enumerate(cache.names)))
     dataset = trainer.build_dataset(str(staged.parent / "images/train"), mode="train", batch=2)

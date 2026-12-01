@@ -18,8 +18,11 @@ from vn_tsd.pipelines.yolo.experiments import claim_attempt, inspect_run, recove
 
 
 @pytest.mark.integration
-@pytest.mark.parametrize("refine,auto_test", [(False, True), (True, True), (False, False)])
-def test_real_cpu_training_reload_eval_and_prediction(cache_cfg, tmp_path, refine, auto_test, monkeypatch):
+@pytest.mark.parametrize("refine,auto_test,single_pass", [(False, True, False), (True, True, False), (False, False, False), (True, True, True)])
+def test_real_cpu_training_reload_eval_and_prediction(cache_cfg, tmp_path, refine, auto_test, single_pass, monkeypatch):
+    if single_pass:
+        cache_cfg["runtime_cfg"]["yolo_performance"] = dict(single_pass_validation=True, ram_cache_mb=2, profile=True)
+        cache_cfg["model"]["score_thresh"] = 0.0  # Nonempty detections exercise numerical metric/prediction parity.
     cache_cfg["model"]["refine"] = dict(enabled=refine)
     cache_cfg["online_preprocess"]["enabled"] = refine
     cache_cfg["train"]["close_mosaic"] = 0  # Exercise ON in a one-epoch fixture.
@@ -48,6 +51,12 @@ def test_real_cpu_training_reload_eval_and_prediction(cache_cfg, tmp_path, refin
     root = Path(cache_cfg["data"]["root"])
     before = {p: file_hash(p) for p in root.rglob("*") if p.is_file()}
     result = YOLOPipeline(cache_cfg, run).fit()
+    parity = json.loads((run / "logs/performance_parity.json").read_text())
+    assert parity["status"] == "passed"
+    if single_pass:
+        assert parity["detections"] > 0
+        timing = json.loads((run / "logs/timing_rank0_epoch1.json").read_text())
+        assert timing["epoch_wall_seconds"] > 0
     if refine:
         runtime = json.loads((run / "logs/runtime_rank0.json").read_text())
         assert runtime["upstream"]["version"] == "8.4.202"

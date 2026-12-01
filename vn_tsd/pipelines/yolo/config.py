@@ -74,6 +74,10 @@ def validate_config(cfg: dict) -> dict:
     if not isinstance(evaluation["auto_eval_test"], bool):
         raise ValueError("eval.auto_eval_test must be boolean")
     runtime = cfg.setdefault("runtime_cfg", {})
+    from vn_tsd.pipelines.yolo.performance import settings
+    settings(cfg)
+    if not isinstance(runtime.get("pin_memory", True), bool):
+        raise ValueError("runtime_cfg.pin_memory must be boolean")
     if not isinstance(runtime.get("yolo_diagnostics", False), bool):
         raise ValueError("runtime_cfg.yolo_diagnostics must be boolean")
     if runtime.get("device", "cuda") not in ("cpu", "cuda"):

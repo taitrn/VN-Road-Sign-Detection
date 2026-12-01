@@ -80,6 +80,7 @@ class YOLOPipeline(BasePipeline):
         success = False
         started = False
         prepared = False
+        trainer = None
         try:
             def prepare():
                 nonlocal started
@@ -97,7 +98,8 @@ class YOLOPipeline(BasePipeline):
             context.main_call(prepare)
             prepared = True
             with Progress("Training dataset validation", enabled=context.main):
-                cache = context.phase(lambda: load_cache(self.cfg))
+                # A single full scan, including cross-split hashes, is shared with every rank.
+                cache = context.main_call(lambda: load_cache(self.cfg))
             def stage():
                 save_json(cache.identity, self.run_dir / "dataset_identity.json")
                 save_json(provenance(self.cfg), self.run_dir / "provenance.json")
@@ -179,6 +181,9 @@ class YOLOPipeline(BasePipeline):
             raise
         finally:
             try:
+                monitor = getattr(trainer, "gpu_monitor", None)
+                if monitor is not None:
+                    monitor.stop()
                 if context.main:
                     tracking.finish(success)
             finally:
