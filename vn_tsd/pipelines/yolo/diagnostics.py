@@ -110,26 +110,67 @@ def write_failure(run, rank):
     path.write_text(text, encoding="utf-8")
 
 
-def run_logged(command, log_path, *, clean_stdout=None, **kwargs):
-    """Keep notebook streaming clean while teeing raw CR frames to disk, never RAM."""
+DEFAULT_MAX_LOG_BYTES = 50 * 1024 * 1024
+
+
+def run_logged(command, log_path, *, clean_stdout=None, max_log_bytes=DEFAULT_MAX_LOG_BYTES, **kwargs):
+    """Keep notebook streaming clean while teeing raw CR frames to disk with a size guard."""
     path = Path(log_path)
     path.parent.mkdir(parents=True, exist_ok=True)
     notebook = sys.stdout
     use_clean = bool(clean_stdout) if clean_stdout is not None else is_notebook(notebook)
     console_out = StreamSanitizer(notebook) if use_clean else notebook
-    with path.open("w", encoding="utf-8", newline="") as log:
-        class Tee:
-            def write(self, text):
-                log.write(text)
-                return console_out.write(text)
-            def flush(self):
-                log.flush()
-                console_out.flush()
+    cap = int(max_log_bytes) if max_log_bytes is not None else 0
+    backup_path = path.with_name(path.name + ".1")
+    state = {"log": path.open("w", encoding="utf-8", newline=""), "written": 0, "warned": False}
+
+    def _rotate() -> None:
+        state["log"].flush()
+        state["log"].close()
+        os.replace(path, backup_path)
+        state["log"] = path.open("w", encoding="utf-8", newline="")
+        state["written"] = 0
+        if not state["warned"]:
+            state["warned"] = True
+            message(f"[Disk guard] {path.name} reached {cap / (1024 * 1024):.1f} MB; rotated to {backup_path.name}")
+
+    class Tee:
+        def write(self, text):
+            remaining = text
+            while remaining:
+                if cap > 0:
+                    room = cap - state["written"]
+                    if room <= 0:
+                        _rotate()
+                        room = cap
+                    encoded = remaining.encode("utf-8", errors="replace")
+                    if len(encoded) > room:
+                        piece = encoded[:room].decode("utf-8", errors="ignore")
+                        if not piece:
+                            _rotate()
+                            piece = remaining[:1]
+                        state["log"].write(piece)
+                        state["written"] += len(piece.encode("utf-8", errors="replace"))
+                        remaining = remaining[len(piece):]
+                        continue
+                    state["log"].write(remaining)
+                    state["written"] += len(encoded)
+                else:
+                    state["log"].write(remaining)
+                remaining = ""
+            return console_out.write(text)
+        def flush(self):
+            state["log"].flush()
+            console_out.flush()
+
+    try:
+        return run_streamed(command, stream=Tee(), sanitize=False, **kwargs)
+    finally:
         try:
-            return run_streamed(command, stream=Tee(), sanitize=False, **kwargs)
-        finally:
             if isinstance(console_out, StreamSanitizer):
                 console_out.finish()
+        finally:
+            state["log"].close()
 
 
 def diagnostic_zip(destination, runs, reports=()):
@@ -139,7 +180,7 @@ def diagnostic_zip(destination, runs, reports=()):
     files = []
     for index, run in enumerate(map(Path, runs)):
         for name in ("experiment.json", "resolved_config.yaml", "effective_config.json", "provenance.json",
-                     "dataset_identity.json", "failure.json", "history.json"):
+                     "run_meta.json", "dataset_identity.json", "failure.json", "history.json"):
             files.append((run / name, f"runs/{index:03}_{run.name}/{name}"))
         for path in sorted((run / "logs").glob("*")):
             if path.suffix in (".json", ".jsonl", ".txt", ".log"):

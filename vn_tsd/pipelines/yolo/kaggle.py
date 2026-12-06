@@ -162,7 +162,7 @@ def export_bundle(destination, runs, reports):
         verify_export(run)
         for name in ("run.zip", "run.zip.sha256", "resolved_config.yaml", "history.json", "metrics.json",
                      "metrics_val.json", "metrics_test.json", "provenance.json", "evaluation_provenance.json",
-                     "dataset_identity.json", "effective_config.json", "handoff_manifest.json"):
+                     "run_meta.json", "dataset_identity.json", "effective_config.json", "handoff_manifest.json"):
             if (run / name).is_file():
                 copy_file(run / name, f"runs/{run_index:03}_{run.name}/{name}")
     for index, report in enumerate(reports):
@@ -479,7 +479,10 @@ class KaggleWorkflow:
                      checkpoint_sha256=r["metrics"]["checkpoint_sha256"], cohort=r["cohort"],
                      evaluation_identity=r.get("evaluation_identity"), val=r["metrics"]["val"],
                      small=r["metrics"].get("extended", {}), test=r["metrics"].get("test"),
-                     test_small=r["metrics"].get("test_extended", {})) for r in runs]
+                     test_small=r["metrics"].get("test_extended", {}),
+                     lowest_ap_classes=r["metrics"].get("lowest_ap_classes", []),
+                     test_lowest_ap_classes=r["metrics"].get("test_lowest_ap_classes", []),
+                     refine_alpha=r["metrics"].get("refine_alpha")) for r in runs]
         def statistics_for(values):
             return dict(n=len(values), mean=statistics.mean(values) if values else None,
                         sample_std=statistics.stdev(values) if len(values) > 1 else None)
@@ -652,11 +655,44 @@ def _render_output(markdown_text: str, plain_text: str) -> None:
     print(plain_text, flush=True)
 
 
-def display_banner(title: str, subtitle: str = "") -> None:
+def _format_meta_line(meta: dict | None) -> str:
+    if not isinstance(meta, dict) or not meta:
+        return ""
+    parts = []
+    commit = meta.get("git_commit") or meta.get("commit")
+    if commit:
+        dirty = meta.get("git_dirty", meta.get("dirty"))
+        state = "dirty" if dirty else "clean"
+        parts.append(f"git={str(commit)[:8]} ({state})")
+    cfg_sha = meta.get("config_sha256")
+    if cfg_sha:
+        parts.append(f"cfg={str(cfg_sha)[:10]}")
+    gpus = meta.get("gpus")
+    gpu_count = meta.get("gpu_count")
+    if isinstance(gpus, list) and gpus:
+        first_name = gpus[0]["name"] if isinstance(gpus[0], dict) else str(gpus[0])
+        parts.append(f"GPU={len(gpus)}x {first_name}")
+    elif gpu_count is not None:
+        parts.append(f"GPUs={gpu_count}")
+    versions = meta.get("versions") if isinstance(meta.get("versions"), dict) else {}
+    torch_ver = meta.get("torch_version") or versions.get("torch")
+    cuda_ver = meta.get("cuda_version") if "cuda_version" in meta else meta.get("cuda")
+    if torch_ver:
+        parts.append(f"torch={torch_ver}" + (f" (CUDA {cuda_ver})" if cuda_ver else " (CPU)"))
+    return " | ".join(parts)
+
+
+def display_banner(title: str, subtitle: str = "", *, meta: dict | None = None) -> None:
     """Render a clear section separator between major workflow phases."""
-    md = f"---\n### {title}" + (f"\n_{subtitle}_" if subtitle else "")
-    bar = "=" * max(48, len(title) + 4)
-    plain = f"\n{bar}\n  {title}\n" + (f"  {subtitle}\n" if subtitle else "") + bar
+    meta_line = _format_meta_line(meta)
+    md = f"---\n### {title}" + (f"\n_{subtitle}_" if subtitle else "") + (f"\n`{meta_line}`" if meta_line else "")
+    bar = "=" * max(48, len(title) + 4, len(meta_line) + 4)
+    plain = (
+        f"\n{bar}\n  {title}\n"
+        + (f"  {subtitle}\n" if subtitle else "")
+        + (f"  {meta_line}\n" if meta_line else "")
+        + bar
+    )
     _render_output(md, plain)
 
 
@@ -816,6 +852,65 @@ def _format_analysis(data: dict) -> list[tuple[str, str]]:
              "Test mAP50-95", "Test AP_small"],
             rows,
         ))
+        size_rows = []
+        alpha_rows = []
+        weak_rows = []
+        for r in per_seed:
+            for split_label, ext_key, weak_key in (
+                ("val", "small", "lowest_ap_classes"),
+                ("test", "test_small", "test_lowest_ap_classes"),
+            ):
+                ext = r.get(ext_key) or {}
+                if any(ext.get(k) is not None for k in ("mAP_small", "AP_small", "mAP_medium", "mAP_large")):
+                    size_rows.append([
+                        r.get("experiment", "—"),
+                        r.get("seed", "—"),
+                        split_label,
+                        _fmt_num(ext.get("mAP_small", ext.get("AP_small"))),
+                        _fmt_num(ext.get("mAP_medium")),
+                        _fmt_num(ext.get("mAP_large")),
+                        ext.get("n_gt_small", "—"),
+                        ext.get("n_gt_medium", "—"),
+                        ext.get("n_gt_large", "—"),
+                    ])
+                for item in (r.get(weak_key) or [])[:5]:
+                    weak_rows.append([
+                        r.get("experiment", "—"),
+                        r.get("seed", "—"),
+                        split_label,
+                        item.get("class_id", "—"),
+                        item.get("name", "—"),
+                        _fmt_num(item.get("ap")),
+                        item.get("n_gt", "—"),
+                    ])
+            alpha = r.get("refine_alpha")
+            if isinstance(alpha, dict) and alpha.get("count"):
+                alpha_rows.append([
+                    r.get("experiment", "—"),
+                    r.get("seed", "—"),
+                    alpha.get("count", 0),
+                    _fmt_num(alpha.get("min"), 5),
+                    _fmt_num(alpha.get("mean"), 5),
+                    _fmt_num(alpha.get("max"), 5),
+                ])
+        if size_rows:
+            blocks.append(_table_block(
+                "Size-Bucketed COCO Metrics",
+                ["Experiment", "Seed", "Split", "mAP_small", "mAP_medium", "mAP_large", "n_small", "n_medium", "n_large"],
+                size_rows,
+            ))
+        if weak_rows:
+            blocks.append(_table_block(
+                "Top-5 Lowest-AP Classes",
+                ["Experiment", "Seed", "Split", "Class ID", "Sign", "AP50-95", "GT Boxes"],
+                weak_rows,
+            ))
+        if alpha_rows:
+            blocks.append(_table_block(
+                "HighResolutionRefine.alpha Telemetry",
+                ["Experiment", "Seed", "Gates", "Min", "Mean", "Max"],
+                alpha_rows,
+            ))
     conditions = data.get("conditions") or {}
     if conditions:
         cond_rows = []

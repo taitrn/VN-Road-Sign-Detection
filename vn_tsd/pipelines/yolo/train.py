@@ -7,6 +7,7 @@ import json
 import os
 import platform
 import subprocess
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -22,9 +23,15 @@ from vn_tsd.utils.io import save_json, save_yaml
 def training_arguments(cfg, data_yaml, run_dir, world):
     train, runtime = cfg["train"], cfg.get("runtime_cfg", {})
     flags = resolve_online_preprocess(cfg)
+    online = cfg.get("online_preprocess") or {}
     if train["batch_size"] % world or cfg["eval"]["batch_size"] % world:
         raise ValueError("Global training/evaluation batches must divide WORLD_SIZE")
     device = "cpu" if runtime.get("device", "cuda") == "cpu" else ",".join(map(str, range(world)))
+    fliplr = float(online.get("fliplr", 0.0)) if flags["enabled"] else 0.0
+    if flags["enabled"] and flags["hflip"] and fliplr == 0.0:
+        fliplr = 0.5
+    default_hsv_h = 0.015 if flags["color_jitter"] else 0.0
+    hsv_h = float(online.get("hsv_h", default_hsv_h)) if flags["enabled"] else 0.0
     return dict(model="yolo26m.yaml", data=str(data_yaml), project=str(run_dir), name="native",
                 exist_ok=True, device=device, workers=runtime.get("num_workers", 0),
                 imgsz=640, batch=train["batch_size"], epochs=train["epochs"],
@@ -34,15 +41,54 @@ def training_arguments(cfg, data_yaml, run_dir, world):
                 nbs=train["batch_size"], amp=train["amp"] and device != "cpu", freeze=0, cls_pw=0.0,
                 pretrained=cfg["model"]["pretrained"],
                 seed=cfg["seed"], deterministic=True, resume=False, val=True, save=True,
+                save_period=-1,
                 plots=False, save_json=False, cache=False, rect=False, multi_scale=False,
                 mosaic=1.0 if flags["mosaic"] else 0.0, mixup=0.1 if flags["mixup"] else 0.0,
                 close_mosaic=train["close_mosaic"] if flags["mosaic"] else 0, degrees=0.0, translate=flags["jitter"],
-                scale=flags["jitter"], shear=0.0, perspective=0.0, flipud=0.0, fliplr=0.0,
-                hsv_h=0.015 if flags["color_jitter"] else 0.0,
+                scale=flags["jitter"], shear=0.0, perspective=0.0, flipud=0.0, fliplr=fliplr,
+                hsv_h=hsv_h,
                 hsv_s=0.7 if flags["color_jitter"] else 0.0,
                 hsv_v=0.4 if flags["color_jitter"] else 0.0,
                 copy_paste=0.0, cutmix=0.0, bgr=0.0, conf=cfg["model"]["score_thresh"],
                 iou=cfg["model"]["nms_thresh"], max_det=cfg["model"]["detections_per_img"])
+
+
+def collect_run_meta(cfg: dict[str, Any]) -> dict[str, Any]:
+    """Capture lightweight startup reproducibility metadata for run_meta.json."""
+    root = Path(__file__).resolve().parents[3]
+    def git(*args: str) -> str:
+        result = subprocess.run(
+            ["git", "-c", f"safe.directory={root.as_posix()}", "-C", str(root), *args],
+            capture_output=True, text=True, check=False,
+        )
+        return result.stdout.strip() if result.returncode == 0 else "unavailable"
+    commit = git("rev-parse", "--short", "HEAD")
+    status = git("status", "--porcelain")
+    dirty = bool(status) if status != "unavailable" else False
+    torch_version = "unavailable"
+    cuda_version = None
+    gpu_count = 0
+    gpus: list[str] = []
+    try:
+        import torch
+        torch_version = str(torch.__version__)
+        cuda_version = torch.version.cuda
+        if torch.cuda.is_available():
+            gpu_count = int(torch.cuda.device_count())
+            gpus = [torch.cuda.get_device_name(i) for i in range(gpu_count)]
+    except ImportError:
+        pass
+    return dict(
+        git_commit=commit,
+        git_dirty=dirty,
+        config_sha256=content_hash(cfg),
+        gpu_count=gpu_count,
+        gpus=gpus,
+        torch_version=torch_version,
+        cuda_version=cuda_version,
+        python=platform.python_version(),
+        created_at_utc=datetime.now(timezone.utc).isoformat(),
+    )
 
 
 def provenance(cfg):
@@ -103,6 +149,7 @@ class YOLOPipeline(BasePipeline):
             def stage():
                 save_json(cache.identity, self.run_dir / "dataset_identity.json")
                 save_json(provenance(self.cfg), self.run_dir / "provenance.json")
+                save_json(collect_run_meta(self.cfg), self.run_dir / "run_meta.json")
                 return str(stage_training_cache(cache, self.run_dir / ".dataset"))
             with Progress("Stage training cache", enabled=context.main):
                 data_yaml = context.main_call(stage)

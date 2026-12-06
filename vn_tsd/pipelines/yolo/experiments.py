@@ -317,16 +317,28 @@ def complete_run(pipeline, trained, cache, tracking=None, *, device=None):
     result = pipeline.evaluate("val", data_root=cache.root, device=device)
     metrics = dict(status="finalizing", pipeline="yolo26m", primary_metric="mAP50-95",
                    best_epoch=trained["best_epoch"], val=result["metrics"], extended=result["extended"],
+                   lowest_ap_classes=result.get("lowest_ap_classes", []),
                    checkpoint_sha256=trained["checkpoint_sha256"],
                    initialization="publisher-pretrained" if cfg["model"]["pretrained"] else "random-smoke",
                    test_status="not_run", successful_updates=trained["successful_updates"],
                    amp_skipped_updates=trained["amp_skipped_updates"])
+    history_path = run / "history.json"
+    if history_path.is_file():
+        history_rows = _json(history_path)
+        if isinstance(history_rows, list):
+            best_row = next((r for r in history_rows if r.get("epoch") == trained["best_epoch"]), None)
+            chosen = best_row if (best_row and best_row.get("refine_alpha")) else next(
+                (r for r in reversed(history_rows) if r.get("refine_alpha")), None
+            )
+            if chosen and chosen.get("refine_alpha"):
+                metrics["refine_alpha"] = chosen["refine_alpha"]
     save_json(metrics, run / "metrics.json")
     if cfg["eval"]["auto_eval_test"]:
         metrics["test_status"] = "running"
         save_json(metrics, run / "metrics.json")
         tested = pipeline.evaluate("test", data_root=cache.root, device=device)
-        metrics.update(test_status="completed", test=tested["metrics"], test_extended=tested["extended"])
+        metrics.update(test_status="completed", test=tested["metrics"], test_extended=tested["extended"],
+                       test_lowest_ap_classes=tested.get("lowest_ap_classes", []))
         if tracking is not None:
             tracking.log_evaluation("test", tested)
     save_json(provenance(cfg), run / "evaluation_provenance.json")
@@ -351,6 +363,8 @@ def complete_run(pipeline, trained, cache, tracking=None, *, device=None):
                 "checkpoints/checkpoint_best.pt", "metrics_val.json", "predictions_val.json"]
     if (run / "experiment.json").is_file():
         required.append("experiment.json")
+    if (run / "run_meta.json").is_file():
+        required.append("run_meta.json")
     if cfg["eval"]["auto_eval_test"]:
         required += ["metrics_test.json", "predictions_test.json"]
     save_json(dict(schema="yolo-completion-v1", prediction_policy=PREDICTION_POLICY,
