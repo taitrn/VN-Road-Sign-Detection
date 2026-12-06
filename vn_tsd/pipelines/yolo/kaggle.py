@@ -20,7 +20,7 @@ from vn_tsd.pipelines.yolo.experiments import (
     launch_matrix, prepare_matrix, recover_run, verify_export,
 )
 from vn_tsd.utils.io import load_yaml, save_json, save_yaml
-from vn_tsd.pipelines.yolo.progress import Progress, message, reported, run_streamed
+from vn_tsd.pipelines.yolo.progress import Progress, is_notebook, message, reported, run_streamed
 from vn_tsd.pipelines.yolo.diagnostics import diagnostic_zip, run_logged, write_failure
 
 SMOKE_MODES = ("smoke", "diagnostic_smoke")
@@ -587,3 +587,367 @@ class KaggleWorkflow:
             save_json(manifest, manifest_path)
             (self.exports / "manifest.json.sha256").write_text(f"{file_hash(manifest_path)}  manifest.json\n", encoding="utf-8")
         return result
+
+
+def _short_hash(value: object, length: int = 12) -> str:
+    if not value:
+        return "—"
+    text = str(value)
+    return text[:length] + ("…" if len(text) > length else "")
+
+
+def _fmt_num(value: object, digits: int = 4) -> str:
+    if value is None or isinstance(value, bool):
+        return "—"
+    try:
+        return f"{float(value):.{digits}f}"
+    except (TypeError, ValueError):
+        return str(value)
+
+
+def _fmt_stat(entry: object, digits: int = 4) -> str:
+    if not isinstance(entry, dict) or entry.get("mean") is None:
+        return "—"
+    mean = f"{float(entry['mean']):.{digits}f}"
+    std = entry.get("sample_std")
+    n = entry.get("n", 0)
+    if std is not None:
+        return f"{mean} ± {float(std):.{digits}f} (n={n})"
+    return f"{mean} (n={n})"
+
+
+def _md_table(headers: list[str], rows: list[list[object]]) -> str:
+    if not rows:
+        return "_No entries._"
+    def esc(cell: object) -> str:
+        return str(cell).replace("|", "\\|").replace("\n", " ")
+    lines = [
+        "| " + " | ".join(esc(h) for h in headers) + " |",
+        "| " + " | ".join("---" for _ in headers) + " |",
+    ]
+    for row in rows:
+        lines.append("| " + " | ".join(esc(c) for c in row) + " |")
+    return "\n".join(lines)
+
+
+def _ascii_table(headers: list[str], rows: list[list[object]]) -> str:
+    if not rows:
+        return "(no entries)"
+    str_rows = [[str(c).replace("\n", " ") for c in row] for row in rows]
+    widths = [max(len(str(h)), *(len(r[i]) for r in str_rows)) for i, h in enumerate(headers)]
+    def fmt_row(cells: list[str]) -> str:
+        return " | ".join(cell.ljust(widths[i]) for i, cell in enumerate(cells))
+    sep = "-+-".join("-" * w for w in widths)
+    return "\n".join([fmt_row([str(h) for h in headers]), sep, *(fmt_row(r) for r in str_rows)])
+
+
+def _render_output(markdown_text: str, plain_text: str) -> None:
+    if is_notebook():
+        try:
+            from IPython.display import Markdown, display
+            display(Markdown(markdown_text))
+            return
+        except Exception:
+            pass
+    print(plain_text, flush=True)
+
+
+def display_banner(title: str, subtitle: str = "") -> None:
+    """Render a clear section separator between major workflow phases."""
+    md = f"---\n### {title}" + (f"\n_{subtitle}_" if subtitle else "")
+    bar = "=" * max(48, len(title) + 4)
+    plain = f"\n{bar}\n  {title}\n" + (f"  {subtitle}\n" if subtitle else "") + bar
+    _render_output(md, plain)
+
+
+def _table_block(heading: str, headers: list[str], rows: list[list[object]]) -> tuple[str, str]:
+    md = f"#### {heading}\n{_md_table(headers, rows)}"
+    plain = f"{heading}\n{_ascii_table(headers, rows)}"
+    return md, plain
+
+
+def _format_environment(data: dict) -> list[tuple[str, str]]:
+    blocks = []
+    if "gpus" in data or "cuda_available" in data:
+        summary_rows = [
+            ["Python", data.get("python", "—")],
+            ["CUDA", f"{data.get('cuda', '—')} (available={data.get('cuda_available', '—')})"],
+            ["NCCL", data.get("nccl_available", "—")],
+            ["GPU Count", data.get("gpu_count", 0)],
+        ]
+        blocks.append(_table_block("Runtime Summary", ["Property", "Value"], summary_rows))
+    gpus = data.get("gpus") or []
+    if gpus:
+        gpu_rows = [
+            [
+                g.get("index", i),
+                g.get("name", "—"),
+                f"{g.get('free_bytes', 0) / 1024**3:.2f} GB",
+                f"{g.get('total_bytes', 0) / 1024**3:.2f} GB",
+            ]
+            for i, g in enumerate(gpus)
+        ]
+        blocks.append(_table_block("GPUs", ["Index", "Device", "Free VRAM", "Total VRAM"], gpu_rows))
+    versions = data.get("versions") or {}
+    if versions:
+        blocks.append(_table_block("Package Versions", ["Package", "Version"],
+                                   [[k, v] for k, v in versions.items()]))
+    return blocks
+
+
+def _format_dataset(data: dict) -> list[tuple[str, str]]:
+    splits = [s for s in ("train", "val", "test") if isinstance(data.get(s), dict)]
+    if not splits:
+        return []
+    rows = []
+    total_img = total_ann = 0
+    for split in splits:
+        info = data[split]
+        count = int(info.get("count", 0))
+        ann = int(info.get("annotations", 0))
+        total_img += count
+        total_ann += ann
+        density = f"{ann / count:.2f}" if count else "—"
+        rows.append([split, count, ann, density, _short_hash(info.get("sha256"))])
+    rows.append(["total", total_img, total_ann, f"{total_ann / total_img:.2f}" if total_img else "—", "—"])
+    return [_table_block("Dataset Split Audit", ["Split", "Images", "Boxes", "Boxes / Image", "Split SHA-256"], rows)]
+
+
+def _format_pretrained(data: dict) -> list[tuple[str, str]]:
+    if "path" not in data and "architecture" not in data:
+        return []
+    size_mb = f"{data['bytes'] / 1024**2:.2f} MB" if isinstance(data.get("bytes"), (int, float)) else "—"
+    rows = [
+        ["Architecture", f"{data.get('architecture', '—')} ({data.get('classes', '—')} classes)"],
+        ["Acquisition", data.get("acquisition", "—")],
+        ["Size", size_mb],
+        ["Path", data.get("path", "—")],
+        ["SHA-256", _short_hash(data.get("sha256"), 16)],
+    ]
+    return [_table_block("Pretrained Checkpoint", ["Field", "Value"], rows)]
+
+
+def _format_tracking(data: dict) -> list[tuple[str, str]]:
+    if "status" not in data:
+        return []
+    settings = data.get("settings") or {}
+    rows = [
+        ["Status", data.get("status", "—")],
+        ["Authenticated", data.get("authenticated", False)],
+        ["Endpoint", settings.get("base_url", "—")],
+        ["Entity / Project", f"{settings.get('entity', '—')} / {settings.get('project', '—')}"],
+    ]
+    if data.get("reason"):
+        rows.append(["Reason", data["reason"]])
+    return [_table_block("W&B Tracking Preflight", ["Field", "Value"], rows)]
+
+
+def _format_planning(data: object) -> list[tuple[str, str]]:
+    if not isinstance(data, list) or not data or not isinstance(data[0], dict):
+        return []
+    rows = []
+    for item in data:
+        train = item.get("train") or {}
+        refine = item.get("refine") or {}
+        online = item.get("online") or {}
+        rows.append([
+            item.get("experiment", "—"),
+            item.get("seed", "—"),
+            "ON" if refine.get("enabled") else "OFF",
+            "ON" if online.get("enabled") else "OFF",
+            train.get("epochs", "—"),
+            train.get("batch_size", "—"),
+            "AMP" if train.get("amp") else "FP32",
+            item.get("purpose", "scientific"),
+        ])
+    return [_table_block("Planned Experiments",
+                         ["Experiment", "Seed", "Refine", "Online", "Epochs", "Batch", "Precision", "Purpose"], rows)]
+
+
+def _format_management(data: object) -> list[tuple[str, str]]:
+    if not isinstance(data, list):
+        return []
+    if not data:
+        return [_table_block("Run Inventory", ["Status"], [["No runs discovered yet"]])]
+    rows = []
+    for rec in data:
+        if not isinstance(rec, dict):
+            continue
+        metrics = rec.get("metrics") or {}
+        val_map = (metrics.get("val") or {}).get("mAP50-95")
+        test_map = (metrics.get("test") or {}).get("mAP50-95")
+        rows.append([
+            Path(str(rec.get("run_dir", "—"))).name,
+            rec.get("experiment", "—"),
+            rec.get("seed", "—"),
+            rec.get("state", "—"),
+            _fmt_num(val_map),
+            _fmt_num(test_map),
+            rec.get("reason") or "—",
+        ])
+    return [_table_block("Run Inventory",
+                         ["Run", "Experiment", "Seed", "State", "Val mAP50-95", "Test mAP50-95", "Note"], rows)]
+
+
+def _format_analysis(data: dict) -> list[tuple[str, str]]:
+    blocks = []
+    per_seed = data.get("per_seed") or []
+    if per_seed:
+        rows = []
+        for r in per_seed:
+            val = r.get("val") or {}
+            small = r.get("small") or {}
+            test = r.get("test") or {}
+            test_small = r.get("test_small") or {}
+            rows.append([
+                r.get("experiment", "—"),
+                r.get("seed", "—"),
+                _fmt_num(val.get("mAP50-95")),
+                _fmt_num(val.get("mAP50")),
+                _fmt_num(val.get("mAP75")),
+                _fmt_num(val.get("AR100")),
+                _fmt_num(small.get("AP_small")),
+                _fmt_num(test.get("mAP50-95")),
+                _fmt_num(test_small.get("AP_small")),
+            ])
+        blocks.append(_table_block(
+            "Per-Seed COCO Metrics",
+            ["Experiment", "Seed", "Val mAP50-95", "Val mAP50", "Val mAP75", "Val AR100", "Val AP_small",
+             "Test mAP50-95", "Test AP_small"],
+            rows,
+        ))
+    conditions = data.get("conditions") or {}
+    if conditions:
+        cond_rows = []
+        for exp, splits in conditions.items():
+            for split in ("val", "test"):
+                metrics = splits.get(split) or {}
+                if not any(isinstance(v, dict) and v.get("n", 0) > 0 for v in metrics.values()):
+                    continue
+                cond_rows.append([
+                    exp, split,
+                    _fmt_stat(metrics.get("mAP50-95")),
+                    _fmt_stat(metrics.get("mAP50")),
+                    _fmt_stat(metrics.get("mAP75")),
+                    _fmt_stat(metrics.get("AR100")),
+                    _fmt_stat(metrics.get("AP_small")),
+                ])
+        if cond_rows:
+            blocks.append(_table_block(
+                "Condition Summary (Mean ± Sample SD)",
+                ["Experiment", "Split", "mAP50-95", "mAP50", "mAP75", "AR100", "AP_small"],
+                cond_rows,
+            ))
+    factorial = data.get("factorial") or {}
+    if isinstance(factorial, dict) and "mAP50-95" in factorial:
+        map_eff = (factorial.get("mAP50-95") or {}).get("effects") or {}
+        small_eff = (factorial.get("AP_small") or {}).get("effects") or {}
+        eff_rows = [
+            [effect, _fmt_stat(map_eff.get(effect)), _fmt_stat(small_eff.get(effect))]
+            for effect in ("refinement", "augmentation", "interaction",
+                           "refinement_off", "refinement_on", "augmentation_baseline", "augmentation_refined")
+            if effect in map_eff
+        ]
+        if eff_rows:
+            blocks.append(_table_block("Paired Factorial Effects (Validation)",
+                                       ["Effect", "Δ mAP50-95", "Δ AP_small"], eff_rows))
+    missing = data.get("missing") or []
+    if missing:
+        miss_rows = [[m.get("experiment", "—"), m.get("seed", "—")] for m in missing]
+        blocks.append(_table_block(f"Missing Runs ({len(missing)})", ["Experiment", "Seed"], miss_rows))
+    return blocks
+
+
+def _format_benchmark(data: object) -> list[tuple[str, str]]:
+    if isinstance(data, dict):
+        return [_table_block("GPU Benchmark", ["Field", "Value"], [[k, v] for k, v in data.items()])]
+    if not isinstance(data, list) or not data:
+        return []
+    rows = []
+    for entry in data:
+        m = entry.get("measurement") if isinstance(entry, dict) else None
+        if not isinstance(m, dict):
+            continue
+        peak_mb = f"{m['peak_allocated_bytes'] / 1024**2:.1f} MB" if m.get("peak_allocated_bytes") else "—"
+        rows.append([
+            Path(str(entry.get("run_dir", "—"))).name,
+            m.get("device_name", m.get("device", "—")),
+            m.get("precision", "—"),
+            m.get("timing_scope", "—")[:24],
+            _fmt_num(m.get("mean_ms"), 2),
+            _fmt_num(m.get("median_ms"), 2),
+            _fmt_num(m.get("p95_ms"), 2),
+            _fmt_num(m.get("images_per_second"), 1),
+            peak_mb,
+        ])
+    return [_table_block(
+        "GPU Latency Benchmark",
+        ["Run", "Device", "Precision", "Scope", "Mean ms", "Median ms", "P95 ms", "FPS", "Peak VRAM"],
+        rows,
+    )]
+
+
+def _format_final_status(data: dict) -> list[tuple[str, str]]:
+    blocks = []
+    if "status" in data:
+        summary_rows = [
+            ["Overall Status", str(data.get("status", "—")).upper()],
+            ["Mode", data.get("mode", "—")],
+            ["Source Commit", _short_hash((data.get("source") or {}).get("commit"), 12)],
+            ["Artifact Directory", data.get("artifact_directory") or "—"],
+            ["Session Directory", data.get("session_directory") or "—"],
+        ]
+        blocks.append(_table_block("Workflow Summary", ["Field", "Value"], summary_rows))
+    steps = data.get("steps") or {}
+    if isinstance(steps, dict) and steps:
+        blocks.append(_table_block("Step Status", ["Step", "Status"], [[k, v] for k, v in steps.items()]))
+    runs = data.get("runs") or {}
+    if isinstance(runs, dict) and runs:
+        run_rows = [[state, len(paths)] for state, paths in runs.items() if paths]
+        if run_rows:
+            blocks.append(_table_block("Run Counts by State", ["State", "Count"], run_rows))
+    actions = data.get("remaining_manual_actions") or []
+    if actions:
+        blocks.append(_table_block("Remaining Manual Actions", ["Action"], [[a] for a in actions]))
+    return blocks
+
+
+def format_stage(stage: str, data: object, *, title: str | None = None, details: bool = True) -> tuple[str, str]:
+    """Format a KaggleWorkflow stage output as (markdown, plain_text)."""
+    formatters = {
+        "environment": _format_environment,
+        "dataset": _format_dataset,
+        "pretrained": _format_pretrained,
+        "tracking": _format_tracking,
+        "planning": _format_planning,
+        "management": _format_management,
+        "analysis": _format_analysis,
+        "benchmark": _format_benchmark,
+        "final_status": _format_final_status,
+    }
+    blocks: list[tuple[str, str]] = []
+    formatter = formatters.get(stage)
+    if formatter is not None and (isinstance(data, (dict, list))):
+        blocks = formatter(data)
+    if not blocks:
+        if isinstance(data, dict):
+            rows = [[k, json.dumps(v, ensure_ascii=False) if isinstance(v, (dict, list)) else v]
+                    for k, v in data.items()]
+            blocks = [_table_block(title or stage.replace("_", " ").title(), ["Key", "Value"], rows)]
+        else:
+            rendered = json.dumps(data, indent=2, ensure_ascii=False, default=str)
+            blocks = [(f"```json\n{rendered}\n```", rendered)]
+    heading = title or stage.replace("_", " ").title()
+    md_parts = [f"### {heading}", *(b[0] for b in blocks)]
+    if details:
+        raw_json = json.dumps(data, indent=2, ensure_ascii=False, default=str)
+        md_parts.append(f"<details><summary>Full JSON ({stage})</summary>\n\n```json\n{raw_json}\n```\n</details>")
+    plain_parts = [f"--- {heading} ---", *(b[1] for b in blocks)]
+    return "\n\n".join(md_parts), "\n\n".join(plain_parts)
+
+
+def display_stage(stage: str, data: object, *, title: str | None = None, details: bool = True):
+    """Display a formatted stage summary (Markdown in notebooks, plain text in CLI) and return data."""
+    md, plain = format_stage(stage, data, title=title, details=details)
+    _render_output(md, plain)
+    return data

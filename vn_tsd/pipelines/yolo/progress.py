@@ -5,6 +5,7 @@ import codecs
 import functools
 import os
 import queue
+import re
 import signal
 import subprocess
 import sys
@@ -14,6 +15,90 @@ import time
 _OUTPUT_LOCK = threading.RLock()
 _ACTIVE = []
 _LAST_ACTIVITY = time.monotonic()
+_ANSI_RE = re.compile(r"\x1b(?:\[[0-9;?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[@-Z\\-_])")
+_CONTROL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+
+
+def strip_ansi(text: str) -> str:
+    """Remove ANSI terminal escapes and non-whitespace control bytes."""
+    return _CONTROL_RE.sub("", _ANSI_RE.sub("", text))
+
+
+def is_notebook(stream=None) -> bool:
+    """Return True when writing to a Jupyter/Kaggle notebook cell output stream."""
+    if "ipykernel" not in sys.modules:
+        return False
+    target = sys.stdout if stream is None else stream
+    return type(target).__name__ == "OutStream"
+
+
+class StreamSanitizer:
+    """Collapse carriage-return progress spam and strip ANSI escapes for notebook logs."""
+    def __init__(self, stream, *, max_line_bytes: int = 4096):
+        self.stream = stream
+        self.max_line_bytes = max_line_bytes
+        self._line = ""
+        self._pending_cr = False
+        self._last_emitted = None
+
+    def _emit_line(self, line: str) -> None:
+        cleaned = strip_ansi(line).rstrip()
+        if not cleaned:
+            if self._last_emitted == "":
+                return
+            self._last_emitted = ""
+            _write(self.stream, "\n")
+            return
+        if cleaned == self._last_emitted:
+            return
+        self._last_emitted = cleaned
+        _write(self.stream, cleaned + "\n")
+
+    def write(self, text: str) -> int:
+        if not text:
+            return 0
+        # Normalize CRLF so Windows line endings emit normally instead of overwriting.
+        index = 0
+        length = len(text)
+        while index < length:
+            ch = text[index]
+            if self._pending_cr:
+                self._pending_cr = False
+                if ch == "\n":
+                    self._emit_line(self._line)
+                    self._line = ""
+                    index += 1
+                    continue
+                # Standalone CR starts a fresh overwrite frame.
+                self._line = ""
+            if ch == "\r":
+                self._pending_cr = True
+                index += 1
+            elif ch == "\n":
+                self._emit_line(self._line)
+                self._line = ""
+                index += 1
+            else:
+                next_r = text.find("\r", index)
+                next_n = text.find("\n", index)
+                stops = [pos for pos in (next_r, next_n) if pos != -1]
+                end = min(stops) if stops else length
+                self._line += text[index:end]
+                index = end
+                if len(self._line) >= self.max_line_bytes:
+                    self._emit_line(self._line)
+                    self._line = ""
+        return length
+
+    def flush(self) -> None:
+        with _OUTPUT_LOCK:
+            self.stream.flush()
+
+    def finish(self) -> None:
+        self._pending_cr = False
+        if self._line:
+            self._emit_line(self._line)
+            self._line = ""
 
 
 def is_main():
@@ -210,12 +295,15 @@ def _stop_tree(process, *, interrupted=False, job=None):
     process.wait(timeout=5)
 
 
-def run_streamed(command, *, cwd=None, env=None, check=True, timeout=None, label="Command", stream=None):
+def run_streamed(command, *, cwd=None, env=None, check=True, timeout=None, label="Command",
+                 stream=None, sanitize=None):
     """Merge/drain both pipes live; keep at most 32 x 4096 bytes in the queue.
 
     Chunked binary reads preserve carriage returns and incomplete UTF-8 frames.
     No complete log is retained in memory. A notebook stream needs no fileno().
     Interrupts, output errors, and timeouts stop the whole child process group.
+    When sanitize is True (or auto-detected in a notebook stdout stream), ANSI
+    escape codes are stripped and carriage-return progress spam is collapsed.
     """
     arguments = [os.fspath(value) for value in command]
     if arguments and arguments[0] == sys.executable and "-u" not in arguments[1:2]:
@@ -223,6 +311,8 @@ def run_streamed(command, *, cwd=None, env=None, check=True, timeout=None, label
     environment = dict(os.environ if env is None else env)
     environment.update(PYTHONUNBUFFERED="1", PYTHONIOENCODING="utf-8", PYTHONUTF8="1")
     output = stream or sys.stdout
+    use_sanitizer = bool(sanitize) if sanitize is not None else (stream is None and is_notebook(output))
+    sanitizer = StreamSanitizer(output) if use_sanitizer else None
     options = dict(start_new_session=True) if os.name == "posix" else dict(
         creationflags=subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW)
     with Progress(label, stream=output) as progress:
@@ -247,7 +337,8 @@ def run_streamed(command, *, cwd=None, env=None, check=True, timeout=None, label
                         break
                     put(chunk)
             except Exception as error:
-                put(error)
+                if not stopped.is_set():
+                    put(error)
             finally:
                 put(None)
 
@@ -273,13 +364,23 @@ def run_streamed(command, *, cwd=None, env=None, check=True, timeout=None, label
                     raise chunk
                 text = decoder.decode(chunk)
                 if progress.enabled and text:
-                    _write(output, text)
-                    last_character = text[-1]
+                    if sanitizer is not None:
+                        sanitizer.write(text)
+                        last_character = "\n"
+                    else:
+                        _write(output, text)
+                        last_character = text[-1]
                 progress.touch()
             tail = decoder.decode(b"", final=True)
             if progress.enabled and tail:
-                _write(output, tail)
-                last_character = tail[-1]
+                if sanitizer is not None:
+                    sanitizer.write(tail)
+                    last_character = "\n"
+                else:
+                    _write(output, tail)
+                    last_character = tail[-1]
+            if progress.enabled and sanitizer is not None:
+                sanitizer.finish()
             remaining = max(0.0, deadline-time.monotonic()) if deadline is not None else None
             code = process.wait(timeout=remaining)
         except BaseException as error:
@@ -297,10 +398,12 @@ def run_streamed(command, *, cwd=None, env=None, check=True, timeout=None, label
                 job[0].CloseHandle(job[1])
             if reader.ident is not None:
                 reader.join(timeout=1)
-            process.stdout.close()
+            try:
+                process.stdout.close()
+            except ValueError:
+                pass
             if progress.enabled and last_character != "\n" and sys.exc_info()[0] is None:
-                output.write("\n")
-                output.flush()
+                _write(output, "\n")
         if code:
             progress.outcome, progress.detail = "FAILED", f"exit code {code}"
             if check:

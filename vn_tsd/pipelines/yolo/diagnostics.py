@@ -15,7 +15,7 @@ import zipfile
 from pathlib import Path
 
 from vn_tsd.data.dataset_contract import file_hash
-from vn_tsd.pipelines.yolo.progress import Progress, message, run_streamed
+from vn_tsd.pipelines.yolo.progress import Progress, StreamSanitizer, is_notebook, message, run_streamed
 
 
 def number(value):
@@ -110,20 +110,26 @@ def write_failure(run, rank):
     path.write_text(text, encoding="utf-8")
 
 
-def run_logged(command, log_path, **kwargs):
-    """Keep notebook streaming while teeing raw CR frames to disk, never RAM."""
+def run_logged(command, log_path, *, clean_stdout=None, **kwargs):
+    """Keep notebook streaming clean while teeing raw CR frames to disk, never RAM."""
     path = Path(log_path)
     path.parent.mkdir(parents=True, exist_ok=True)
     notebook = sys.stdout
+    use_clean = bool(clean_stdout) if clean_stdout is not None else is_notebook(notebook)
+    console_out = StreamSanitizer(notebook) if use_clean else notebook
     with path.open("w", encoding="utf-8", newline="") as log:
         class Tee:
             def write(self, text):
                 log.write(text)
-                return notebook.write(text)
+                return console_out.write(text)
             def flush(self):
                 log.flush()
-                notebook.flush()
-        return run_streamed(command, stream=Tee(), **kwargs)
+                console_out.flush()
+        try:
+            return run_streamed(command, stream=Tee(), sanitize=False, **kwargs)
+        finally:
+            if isinstance(console_out, StreamSanitizer):
+                console_out.finish()
 
 
 def diagnostic_zip(destination, runs, reports=()):

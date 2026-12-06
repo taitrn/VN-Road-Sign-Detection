@@ -44,7 +44,7 @@ def test_notebook_section_order_and_install_before_third_party_imports():
             if isinstance(node, ast.ImportFrom):
                 assert node.module.split(".")[0] in sys.stdlib_module_names or node.module == "tools.yolo_source"
     assert installation < next(i for i, source in enumerate(code_cells) if "from vn_tsd" in source)
-    assert code_cells.index("print(json.dumps(workflow.pretrained(), indent=2))") > installation
+    assert next(i for i, source in enumerate(code_cells) if "workflow.pretrained()" in source) > installation
     assert all(c.get("outputs", []) == [] and c.get("execution_count") is None for c in cells)
     assert all(not c.get("attachments") for c in cells)
     assert len({c["id"] for c in cells}) == len(cells)
