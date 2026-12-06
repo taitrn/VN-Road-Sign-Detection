@@ -15,20 +15,10 @@ repo_root = Path(__file__).resolve().parents[1]
 if str(repo_root) not in sys.path:
     sys.path.insert(0, str(repo_root))
 
-from vn_tsd.config.resolve import resolve_config
+from vn_tsd.config.resolve import deep_merge, resolve_config
 from vn_tsd.runtime.run_dir import make_run_dir, with_run_hash
 from vn_tsd.utils.io import load_yaml
 from vn_tsd.utils.seed import set_seed
-
-
-def _merge(a: dict, b: dict) -> dict:
-    out = dict(a)
-    for key, value in b.items():
-        if isinstance(value, dict) and isinstance(out.get(key), dict):
-            out[key] = _merge(out[key], value)
-        else:
-            out[key] = value
-    return out
 
 
 def main(argv=None) -> None:
@@ -55,7 +45,7 @@ def main(argv=None) -> None:
         cli.setdefault("online_preprocess", {})["enabled"] = True
     if args.no_online:
         cli.setdefault("online_preprocess", {})["enabled"] = False
-    overrides = _merge(overrides, cli)
+    overrides = deep_merge(overrides, cli)
 
     pipe_yaml = args.config or f"configs/pipelines/{args.pipeline}.yaml"
     cfg = resolve_config(

@@ -12,7 +12,7 @@ def zip_run_dir(run_dir: str | Path, zip_name: str = "run.zip") -> Path:
     with zipfile.ZipFile(out, "w", compression=zipfile.ZIP_DEFLATED) as zf:
         for p in run_dir.rglob("*"):
             relative = p.relative_to(run_dir)
-            excluded = {".dataset", ".framework", "wandb", "__pycache__", ".git"}
+            excluded = {".dataset", ".framework", "native", "wandb", "__pycache__", ".git"}
             if (p.is_file() and not p.is_symlink() and p.name not in (zip_name, zip_name + ".sha256")
                     and not any(part in excluded for part in relative.parts)
                     and not p.name.startswith(".env") and p.suffix != ".cache"):

@@ -1,6 +1,13 @@
 """Freeze the experiment before explicitly evaluating its previously exposed test set."""
 from __future__ import annotations
 import argparse
+import sys
+from pathlib import Path
+
+repo_root = Path(__file__).resolve().parents[1]
+if str(repo_root) not in sys.path:
+    sys.path.insert(0, str(repo_root))
+
 from vn_tsd.pipelines.yolo.protocol import lock_run_protocol
 
 

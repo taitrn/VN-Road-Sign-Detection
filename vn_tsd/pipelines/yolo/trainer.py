@@ -17,7 +17,7 @@ from ultralytics.utils.torch_utils import unwrap_model
 from vn_tsd.data.dataset_contract import content_hash
 from vn_tsd.pipelines.yolo.coco_eval import evaluate_model
 from vn_tsd.pipelines.yolo.model import save_checkpoint
-from vn_tsd.pipelines.yolo.refine import install_refinement
+from vn_tsd.pipelines.yolo.refine import HighResolutionRefine, install_refinement
 from vn_tsd.pipelines.yolo.predict import postprocess
 from vn_tsd.pipelines.yolo.progress import Progress, duration, message
 from vn_tsd.pipelines.yolo.performance import settings, StageTimer, GPUUtilization
@@ -109,6 +109,8 @@ class ExplicitDetectionValidator(DetectionValidator):
             self.args.quantize = None
         batch = super().preprocess(batch)
         if getattr(self, "performance", {}).get("single_pass_validation", False):
+            # Match predict_batch / evaluate_model's permute(0, 3, 1, 2) channels_last layout
+            # so CPU/CUDA Conv2d kernels preserve exact assert_parity tolerances.
             batch["img"] = batch["img"].contiguous(memory_format=torch.channels_last)
         if batch["img"].shape[1:] != (3, 640, 640):
             raise ValueError("Native validation must receive 640x640 images")
@@ -121,11 +123,13 @@ class ExplicitDetectionValidator(DetectionValidator):
 
     def update_metrics(self, preds, batch):
         if getattr(self, "performance", {}).get("single_pass_validation", False):
-            for path, pred in zip(batch["im_file"], preds):
+            packed = [torch.cat((pred["bboxes"], pred["conf"][:, None], pred["cls"][:, None]), 1) for pred in preds]
+            lengths = [len(rows) for rows in packed]
+            cpu_batches = torch.cat(packed).detach().cpu().split(lengths) if packed else ()
+            for path, rows in zip(batch["im_file"], cpu_batches):
                 image_id = self.image_ids[Path(path).name]
                 self.coco_image_ids.append(image_id)
-                rows = torch.cat((pred["bboxes"], pred["conf"][:, None], pred["cls"][:, None]), 1).cpu().tolist()
-                for x1, y1, x2, y2, score, label in rows:
+                for x1, y1, x2, y2, score, label in rows.tolist():
                     self.coco_rows.append(dict(image_id=image_id, category_id=int(label),
                                                bbox=[x1, y1, x2-x1, y2-y1], score=score))
         return super().update_metrics(preds, batch)
@@ -174,9 +178,14 @@ class KhoaDetectionTrainer(DetectionTrainer):
         self.timer.reset()
         self._epoch_wall = time.perf_counter()
         self._wait_start = self.timer.start()
+        previous_monitor = getattr(self, "gpu_monitor", None)
+        if previous_monitor is not None:
+            previous_monitor.stop()
+            self.gpu_monitor = None
         if self.performance["profile"] and self.context.main:
             self.gpu_monitor = GPUUtilization()
         self.batch_index = 0
+        self._last_epoch_updates = self.successful_updates
         self.epoch_start_updates = self.successful_updates
         self.epoch_start_attempts = self.optimizer_attempts
         self.epoch_start_skips = self.skipped_updates
@@ -242,8 +251,38 @@ class KhoaDetectionTrainer(DetectionTrainer):
 
     def get_model(self, cfg=None, weights=None, verbose=True):
         model = super().get_model(cfg, weights, verbose)
-        install_refinement(model, self.experiment_cfg["model"]["refine"]["enabled"])
+        refine_cfg = self.experiment_cfg["model"]["refine"]
+        install_refinement(
+            model,
+            refine_cfg["enabled"],
+            reduction=refine_cfg.get("reduction", 4),
+            init_scale=refine_cfg.get("init_scale", 0.0),
+        )
         return model
+
+    def build_optimizer(self, model, name="auto", lr=0.001, momentum=0.9, decay=1e-5, iterations=1e5):
+        optimizer = super().build_optimizer(model, name=name, lr=lr, momentum=momentum, decay=decay, iterations=iterations)
+        alpha_ids = {id(m.alpha) for m in unwrap_model(model).modules() if isinstance(m, HighResolutionRefine)}
+        if not alpha_ids:
+            return optimizer
+        no_decay_group = next((g for g in optimizer.param_groups if g.get("param_group") == "bn"), None)
+        if no_decay_group is None:
+            no_decay_group = next((g for g in optimizer.param_groups if g.get("weight_decay", 0.0) == 0.0), None)
+        if no_decay_group is None:
+            return optimizer
+        moved = []
+        for group in optimizer.param_groups:
+            if group is no_decay_group or group.get("weight_decay", 0.0) == 0.0:
+                continue
+            kept = []
+            for param in group["params"]:
+                if id(param) in alpha_ids:
+                    moved.append(param)
+                else:
+                    kept.append(param)
+            group["params"] = kept
+        no_decay_group["params"].extend(moved)
+        return optimizer
 
     def get_validator(self):
         args = copy.copy(self.args)
@@ -315,9 +354,19 @@ class KhoaDetectionTrainer(DetectionTrainer):
             self._event("optimizer_attempt", attempt=self.optimizer_attempts,
                     scale=number(self.scaler.get_scale()), loss=number(self.loss.detach()),
                     learning_rates=[group["lr"] for group in self.optimizer.param_groups])
-        if not torch.isfinite(self.loss).all():
+        local_finite = bool(torch.isfinite(self.loss).all())
+        if not local_finite:
             self._event("nonfinite_loss", loss=number(self.loss.detach()))
-            raise FloatingPointError("Nonfinite training loss")
+        if self.context.world > 1:
+            finite_flag = torch.tensor(int(local_finite), device=self.loss.device, dtype=torch.int32)
+            dist.all_reduce(finite_flag, op=dist.ReduceOp.MIN)
+            all_finite = bool(finite_flag.item())
+        else:
+            all_finite = local_finite
+        if not all_finite:
+            raise FloatingPointError(
+                f"Nonfinite training loss (rank={self.context.rank}, local_finite={local_finite})"
+            )
         # AdamW's state step is advanced only by a real optimizer update. A fused
         # AdamW call can execute even when GradScaler asks its kernel to skip.
         probe = next((p for group in self.optimizer.param_groups for p in group["params"] if p.grad is not None), None)
@@ -352,7 +401,7 @@ class KhoaDetectionTrainer(DetectionTrainer):
                     f"scale={old_scale}->{self.scaler.get_scale()} lr={[g['lr'] for g in self.optimizer.param_groups]}",
                     enabled=self.context.main)
         self.optimizer.zero_grad()
-        if self.ema:
+        if self.ema and updated:
             self.ema.update(self.model)
         if hasattr(self, "timer"):
             self.timer.stop("optimizer_and_ema", token)
@@ -425,8 +474,14 @@ class KhoaDetectionTrainer(DetectionTrainer):
 
     def _record_epoch(self, trainer):
         self.context.phase(lambda: self._write_epoch())
+        # Keep the per-epoch update guard active on every DDP rank, not only rank zero.
+        if hasattr(self, "successful_updates"):
+            self._last_epoch_updates = self.successful_updates
         if self.performance["profile"]:
-            utilization = self.gpu_monitor.stop() if self.context.main else None
+            monitor = getattr(self, "gpu_monitor", None)
+            utilization = monitor.stop() if (self.context.main and monitor is not None) else None
+            if self.context.main:
+                self.gpu_monitor = None
             report = self.timer.report()
             report.update(epoch=self.epoch+1, rank=self.context.rank,
                           epoch_wall_seconds=time.perf_counter()-self._epoch_wall,
@@ -455,7 +510,7 @@ class KhoaDetectionTrainer(DetectionTrainer):
         if self.successful_updates <= self._last_epoch_updates:
             raise RuntimeError("Epoch completed without a successful optimizer update")
         self._last_epoch_updates = self.successful_updates
-        from vn_tsd.runtime.train_log import history_row, log_epoch
+        from vn_tsd.runtime.train_log import history_row, log_early_stop, log_epoch
         train_loss = float(sum(self.tloss.values()))
         loss_values = [float(value) for key, value in self.metrics.items()
                        if str(key).startswith("val/") and "loss" in str(key)]
@@ -480,6 +535,9 @@ class KhoaDetectionTrainer(DetectionTrainer):
                 f"ETA to configured {self.epochs} epochs at observed rate={duration(eta)} "
                 "(early stopping may finish sooner)", enabled=self.context.main)
         self.tracking.log(row)
+        if (getattr(self, "stop", False) and (self.epoch + 1) < self.epochs
+                and row["patience_count"] >= self.args.patience):
+            log_early_stop(self.epoch + 1, self.args.patience, is_main=self.context.main)
 
     def final_eval(self):
         # The outer pipeline evaluates its validation-selected checkpoint on test.

@@ -2,8 +2,15 @@
 from __future__ import annotations
 import argparse
 import statistics
+import sys
 import time
+from pathlib import Path
 from PIL import Image
+
+repo_root = Path(__file__).resolve().parents[1]
+if str(repo_root) not in sys.path:
+    sys.path.insert(0, str(repo_root))
+
 from vn_tsd.data.dataset_contract import file_hash
 from vn_tsd.pipelines.yolo.model import load_checkpoint
 from vn_tsd.pipelines.yolo.predict import letterbox, predict_batch

@@ -37,7 +37,7 @@ def save_checkpoint(path: str | Path, model, metadata: dict[str, Any]) -> None:
     import torch
     from ultralytics.utils.torch_utils import unwrap_model
     model = unwrap_model(model)
-    state = {k: v.detach().cpu().clone() for k, v in model.state_dict().items()}
+    state = {k: v.detach().cpu().contiguous().clone() for k, v in model.state_dict().items()}
     if any(not torch.isfinite(v).all() for v in state.values() if v.is_floating_point()):
         raise ValueError("Cannot save a nonfinite checkpoint")
     payload = dict(schema=SCHEMA, state_dict=state, metadata=metadata,
@@ -70,7 +70,13 @@ def load_checkpoint(path: str | Path, device: str = "cpu"):
     if architecture.get("scale") != "m" or architecture.get("nc") != 52 or architecture.get("reg_max") != 1:
         raise ValueError("Checkpoint is not a 52-class YOLO26m model")
     model = DetectionModel(architecture, nc=52, ch=3, verbose=False)
-    install_refinement(model, metadata["resolved_config"]["model"]["refine"]["enabled"])
+    refine_cfg = metadata["resolved_config"]["model"]["refine"]
+    install_refinement(
+        model,
+        refine_cfg["enabled"],
+        reduction=refine_cfg.get("reduction", 4),
+        init_scale=refine_cfg.get("init_scale", 0.0),
+    )
     model.load_state_dict(payload["state_dict"], strict=True)
     if any(not torch.isfinite(value).all() for value in model.state_dict().values() if value.is_floating_point()):
         raise ValueError("Nonfinite checkpoint weights")

@@ -36,7 +36,7 @@ def training_arguments(cfg, data_yaml, run_dir, world):
                 seed=cfg["seed"], deterministic=True, resume=False, val=True, save=True,
                 plots=False, save_json=False, cache=False, rect=False, multi_scale=False,
                 mosaic=1.0 if flags["mosaic"] else 0.0, mixup=0.1 if flags["mixup"] else 0.0,
-                close_mosaic=train["close_mosaic"], degrees=0.0, translate=flags["jitter"],
+                close_mosaic=train["close_mosaic"] if flags["mosaic"] else 0, degrees=0.0, translate=flags["jitter"],
                 scale=flags["jitter"], shear=0.0, perspective=0.0, flipud=0.0, fliplr=0.0,
                 hsv_h=0.015 if flags["color_jitter"] else 0.0,
                 hsv_s=0.7 if flags["color_jitter"] else 0.0,

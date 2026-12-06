@@ -13,7 +13,7 @@ import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
 
-from vn_tsd.data.dataset_contract import content_hash, file_hash, load_cache
+from vn_tsd.data.dataset_contract import REPO_ROOT, content_hash, file_hash, load_cache
 from vn_tsd.utils.io import load_yaml, save_json
 from vn_tsd.pipelines.yolo.progress import Progress, message, reported
 from vn_tsd.pipelines.yolo.diagnostics import diagnostic_zip, run_logged, write_failure
@@ -41,11 +41,12 @@ def prepare_matrix(data_root, pretrained, *, experiments=EXPERIMENTS, seeds=ABLA
     plan = []
     for experiment in experiments:
         for seed in seeds:
-            overrides = load_yaml(f"configs/experiments/{experiment}.yaml")
+            overrides = load_yaml(REPO_ROOT / f"configs/experiments/{experiment}.yaml")
             overrides.update(seed=seed, data=dict(root=str(Path(data_root).resolve())),
                              runtime_cfg=dict(runtime_overrides or {}, yolo_pretrained=str(pretrained)))
-            cfg = validate_config(resolve_config("configs/pipelines/yolo26m.yaml", "configs/shared.yaml",
-                                                 "configs/runtime/kaggle.yaml", overrides))
+            cfg = validate_config(resolve_config(REPO_ROOT / "configs/pipelines/yolo26m.yaml",
+                                                 REPO_ROOT / "configs/shared.yaml",
+                                                 REPO_ROOT / "configs/runtime/kaggle.yaml", overrides))
             plan.append(dict(experiment=experiment, cfg=cfg, overrides=overrides))
     with Progress("Validate matrix dataset"):
         cache = load_cache(plan[0]["cfg"])
@@ -127,7 +128,7 @@ def _launch_item(item, cohort, root, *, recover):
         overrides_path = run.parent / "_overrides" / f"{run.name}.yaml"
         save_yaml(item["overrides"], overrides_path)
         command = [sys.executable, "-m", "torch.distributed.run", "--standalone", "--nproc_per_node=2",
-                   "-m", "tools.run_train", "--pipeline", "yolo26m", "--runtime", "configs/runtime/kaggle.yaml",
+                   "-m", "tools.run_train", "--pipeline", "yolo26m", "--runtime", str(REPO_ROOT / "configs/runtime/kaggle.yaml"),
                    "--overrides", str(overrides_path.resolve()), "--run-dir", str(run.resolve())]
         message(f"Launching: {experiment} seed={cfg['seed']} {run}")
         console = run.parent / "_logs" / f"{run.name}.log"
@@ -137,8 +138,14 @@ def _launch_item(item, cohort, root, *, recover):
             if verified["state"] != "completed":
                 raise RuntimeError(f"Training command exited without verified completion: {verified}")
         except BaseException:
-            write_failure(run, "launcher")
-            diagnostic_zip(run.parent / f"diagnostic_{run.name}.zip", [run], [overrides_path, console])
+            try:
+                write_failure(run, "launcher")
+                archive = run.parent / f"diagnostic_{run.name}.zip"
+                if archive.exists():
+                    archive = run.parent / f"diagnostic_{run.name}_{uuid.uuid4().hex[:6]}.zip"
+                diagnostic_zip(archive, [run], [overrides_path, console])
+            except Exception as diag_error:
+                message(f"[Diagnostics] failed to archive failure evidence: {type(diag_error).__name__}: {diag_error}")
             raise
         return "completed"
 

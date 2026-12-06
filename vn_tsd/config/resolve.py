@@ -5,14 +5,16 @@ from pathlib import Path
 from typing import Any
 from vn_tsd.utils.io import load_yaml
 
-def _deep_merge(a: dict, b: dict) -> dict:
+def deep_merge(a: dict, b: dict) -> dict:
     out = copy.deepcopy(a)
     for k, v in (b or {}).items():
         if isinstance(v, dict) and isinstance(out.get(k), dict):
-            out[k] = _deep_merge(out[k], v)
+            out[k] = deep_merge(out[k], v)
         else:
             out[k] = copy.deepcopy(v)
     return out
+
+_deep_merge = deep_merge
 
 def _expand_env(obj: Any) -> Any:
     if isinstance(obj, str):
@@ -40,8 +42,11 @@ def resolve_config(
         p = load_yaml(pipeline_yaml)
         p = {k: v for k, v in p.items() if k != "inherits"}
         cfg = _deep_merge(cfg, p)
-    if runtime_yaml and Path(runtime_yaml).exists():
-        cfg = _deep_merge(cfg, {"runtime_cfg": load_yaml(runtime_yaml)})
+    if runtime_yaml:
+        runtime_path = Path(runtime_yaml)
+        if not runtime_path.is_file():
+            raise FileNotFoundError(f"Runtime config not found: {runtime_path}")
+        cfg = deep_merge(cfg, {"runtime_cfg": load_yaml(runtime_path)})
     if overrides:
         cfg = _deep_merge(cfg, overrides)
     return _expand_env(cfg)

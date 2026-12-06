@@ -3,6 +3,12 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
+from pathlib import Path
+
+repo_root = Path(__file__).resolve().parents[1]
+if str(repo_root) not in sys.path:
+    sys.path.insert(0, str(repo_root))
 
 from vn_tsd.pipelines.yolo.experiments import discover_runs, factorial_summary, recover_run
 from vn_tsd.utils.io import save_json
