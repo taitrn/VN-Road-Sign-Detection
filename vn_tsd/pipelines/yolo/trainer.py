@@ -17,7 +17,7 @@ from ultralytics.utils.torch_utils import unwrap_model
 from vn_tsd.data.dataset_contract import content_hash
 from vn_tsd.pipelines.yolo.coco_eval import evaluate_model
 from vn_tsd.pipelines.yolo.model import save_checkpoint
-from vn_tsd.pipelines.yolo.refine import HighResolutionRefine, install_refinement
+from vn_tsd.pipelines.yolo.refine import HighResolutionRefine, alpha_stats, install_refinement
 from vn_tsd.pipelines.yolo.predict import postprocess
 from vn_tsd.pipelines.yolo.progress import Progress, duration, message
 from vn_tsd.pipelines.yolo.performance import settings, StageTimer, GPUUtilization
@@ -28,6 +28,19 @@ from vn_tsd.utils.io import save_json
 from vn_tsd.utils.io import load_yaml
 
 
+def prune_epoch_checkpoints(weights_dir: str | Path) -> list[Path]:
+    """Keep only best.pt and last.pt inside native/weights to prevent Kaggle disk bloat."""
+    directory = Path(weights_dir)
+    if not directory.is_dir():
+        return []
+    removed = []
+    for path in sorted(directory.glob("*.pt")):
+        if path.name not in ("best.pt", "last.pt"):
+            path.unlink(missing_ok=True)
+            removed.append(path)
+    return removed
+
+
 class ValidationStopping:
     """Use the same strict improvement rule as the team checkpoint, even at AP=0."""
     def __init__(self, patience):
@@ -35,6 +48,16 @@ class ValidationStopping:
         self.best_fitness = -math.inf
         self.best_epoch = 0
         self.possible_stop = False
+
+    def state_dict(self):
+        return dict(patience=self.patience, best_fitness=self.best_fitness,
+                    best_epoch=self.best_epoch, possible_stop=self.possible_stop)
+
+    def load_state_dict(self, state):
+        self.patience = int(state["patience"])
+        self.best_fitness = float(state["best_fitness"])
+        self.best_epoch = int(state["best_epoch"])
+        self.possible_stop = bool(state["possible_stop"])
 
     def __call__(self, epoch, fitness):
         if fitness is None or not math.isfinite(fitness):
@@ -460,7 +483,11 @@ class KhoaDetectionTrainer(DetectionTrainer):
 
     def _save_checkpoints(self):
         self._require_epoch_update()
+        # Disk-safety guard: never accumulate per-epoch native checkpoints on Kaggle.
+        self.save_period = -1
         saved = super().save_model()
+        if getattr(self, "wdir", None) is not None:
+            prune_epoch_checkpoints(self.wdir)
         if self.best_epoch == self.epoch + 1:
             metadata = dict(resolved_config=self.experiment_cfg,
                             config_sha256=content_hash(self.experiment_cfg),
@@ -469,6 +496,10 @@ class KhoaDetectionTrainer(DetectionTrainer):
                             extended=self.best_val["extended"], evaluator=self.best_val["evaluator"],
                             initialization="publisher-pretrained" if self.experiment_cfg["model"]["pretrained"] else "random-smoke",
                             supports_training_resume=False)
+            if getattr(self, "ema", None) is not None:
+                metadata["ema_updates"] = int(self.ema.updates)
+            if getattr(self, "stopper", None) is not None and hasattr(self.stopper, "state_dict"):
+                metadata["stopper_state"] = self.stopper.state_dict()
             save_checkpoint(self.run_dir / "checkpoints/checkpoint_best.pt", self.ema.ema, metadata)
         return saved
 
@@ -524,6 +555,13 @@ class KhoaDetectionTrainer(DetectionTrainer):
                    extended=self.last_coco["extended"], successful_updates=self.successful_updates,
                    amp_skipped_updates=self.skipped_updates,
                    mosaic_active=bool(getattr(self.train_loader.dataset, "mosaic_probability", 0) > 0))
+        target_model = (
+            self.ema.ema if getattr(self, "ema", None) is not None
+            else (unwrap_model(self.model) if getattr(self, "model", None) is not None else None)
+        )
+        gate_telemetry = alpha_stats(target_model)
+        if gate_telemetry is not None:
+            row["refine_alpha"] = gate_telemetry
         self.history.append(row)
         save_json(self.history, self.run_dir / "history.json")
         log_epoch(self.epoch + 1, self.epochs, train_loss, val_loss, self.last_coco["metrics"],

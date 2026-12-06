@@ -49,3 +49,22 @@ def install_refinement(model, enabled: bool, *, reduction: int = 4, init_scale: 
     # Preserve the common-model and data-sampling RNG streams.
     with torch.random.fork_rng(devices=[]):
         model.model[16] = HighResolutionRefine(layer, reduction=reduction, init_scale=init_scale)
+
+
+def alpha_stats(model) -> dict[str, float | int] | None:
+    """Return min/mean/max telemetry across all HighResolutionRefine.alpha gates."""
+    if model is None:
+        return None
+    values = [
+        float(module.alpha.detach().float().item())
+        for module in model.modules()
+        if isinstance(module, HighResolutionRefine)
+    ]
+    if not values:
+        return None
+    return {
+        "count": len(values),
+        "min": min(values),
+        "mean": sum(values) / len(values),
+        "max": max(values),
+    }

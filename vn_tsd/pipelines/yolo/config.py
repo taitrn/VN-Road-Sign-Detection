@@ -88,11 +88,14 @@ def validate_config(cfg: dict) -> dict:
         raise ValueError("data.root is required")
     cfg["data"]["root"] = str(Path(root).expanduser().resolve())
     online = cfg.setdefault("online_preprocess", {})
-    for key in ("enabled", "letterbox", "normalize", "hflip", "color_jitter", "mosaic", "mixup"):
+    for key in ("enabled", "letterbox", "normalize", "hflip", "color_jitter", "mosaic", "mixup", "allow_unsafe_fliplr"):
         if key in online and not isinstance(online[key], bool):
             raise ValueError(f"online_preprocess.{key} must be boolean")
     _number(online.get("jitter", 0), "jitter", 0, 0.999999)
-    if online.get("enabled") and online.get("hflip"):
+    from vn_tsd.config.resolve import enforce_augmentation_guards
+    enforce_augmentation_guards(cfg)
+    allow_unsafe = bool(cfg.get("allow_unsafe_fliplr") or online.get("allow_unsafe_fliplr"))
+    if online.get("enabled") and online.get("hflip") and not allow_unsafe:
         raise ValueError("Horizontal flipping is prohibited for directional sign classes")
     def reject_secrets(value):
         if isinstance(value, dict):
