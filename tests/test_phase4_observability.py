@@ -29,6 +29,7 @@ def test_alpha_stats_and_epoch_telemetry_logging(tmp_path):
     assert stats["min"] == pytest.approx(0.1)
     assert stats["mean"] == pytest.approx(0.2)
     assert stats["max"] == pytest.approx(0.3)
+    assert stats["effective_rms"] == pytest.approx(0.2)
     assert alpha_stats(torch.nn.Linear(2, 2)) is None
 
     logged_payloads = []
@@ -56,6 +57,7 @@ def test_alpha_stats_and_epoch_telemetry_logging(tmp_path):
     assert logged_payloads[0][0]["refine/alpha_min"] == pytest.approx(0.1)
     assert logged_payloads[0][0]["refine/alpha_mean"] == pytest.approx(0.2)
     assert logged_payloads[0][0]["refine/alpha_max"] == pytest.approx(0.3)
+    assert logged_payloads[0][0]["refine/effective_rms"] == pytest.approx(0.2)
 
 
 def test_coco_metrics_exposes_size_buckets_and_top5_lowest_ap(cache_cfg):

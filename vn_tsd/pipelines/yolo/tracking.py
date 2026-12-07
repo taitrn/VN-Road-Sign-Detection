@@ -88,9 +88,10 @@ class Tracking:
             payload.update({f"val/{key}": value for key, value in row["extended"].items() if value is not None})
             alpha = row.get("refine_alpha")
             if isinstance(alpha, dict):
-                for stat in ("min", "mean", "max"):
+                for stat in ("min", "mean", "max", "effective_rms"):
                     if alpha.get(stat) is not None:
-                        payload[f"refine/alpha_{stat}"] = alpha[stat]
+                        key = "refine/effective_rms" if stat == "effective_rms" else f"refine/alpha_{stat}"
+                        payload[key] = alpha[stat]
             self.run.log(payload, step=row["epoch"])
 
     def log_evaluation(self, split, result):

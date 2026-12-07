@@ -208,14 +208,20 @@ def test_nchw_checkpoint_reload_restores_refinement_ema_scaler_and_patience(cach
     from vn_tsd.pipelines.yolo.refine import HighResolutionRefine, install_refinement
     from vn_tsd.pipelines.yolo.trainer import ValidationStopping
 
-    cache_cfg["model"]["refine"] = {"enabled": True, "reduction": 4, "init_scale": 0.0}
+    cache_cfg["model"]["refine"] = {"enabled": True, "reduction": 4, "init_scale": 0.05}
     cfg = validate_config(cache_cfg)
     cache = load_cache(cfg)
 
     model = DetectionModel("yolo26m.yaml", nc=52, ch=3, verbose=False)
-    install_refinement(model, True, reduction=4, init_scale=0.0)
+    install_refinement(model, True, reduction=4, init_scale=0.05)
+    # Run .train() forward passes on P3 and mutate BN affine params so BN running stats differ from constructor defaults.
+    model.train()
     with torch.no_grad():
         model.model[16].alpha.fill_(0.375)
+        model.model[16].branch[-1].weight.fill_(1.25)
+        model.model[16].branch[-1].bias.fill_(-0.15)
+        _ = model.model[16].branch(torch.randn(2, 256, 16, 16) * 3.0 + 1.5)
+    assert model.model[16].branch[-1].running_mean.abs().sum() > 0
     # Convert to channels_last to ensure save_checkpoint normalizes back to NCHW.
     model = model.to(memory_format=torch.channels_last)
     ema = ModelEMA(model, updates=17)
@@ -249,6 +255,17 @@ def test_nchw_checkpoint_reload_restores_refinement_ema_scaler_and_patience(cach
     assert isinstance(refine_layer, HighResolutionRefine)
     assert refine_layer.branch[3].out_channels == 64  # 256 // reduction(4)
     assert refine_layer.alpha.item() == pytest.approx(0.375)
+    assert torch.equal(refine_layer.branch[-1].running_mean, ema.ema.model[16].branch[-1].running_mean)
+    assert torch.equal(refine_layer.branch[-1].running_var, ema.ema.model[16].branch[-1].running_var)
+    assert torch.equal(refine_layer.branch[-1].weight, ema.ema.model[16].branch[-1].weight)
+    assert torch.equal(refine_layer.branch[-1].bias, ema.ema.model[16].branch[-1].bias)
+    ema.ema.eval()
+    reloaded_model.eval()
+    probe_x = torch.randn(1, 256, 8, 8)
+    with torch.no_grad():
+        assert torch.allclose(refine_layer.branch(probe_x), ema.ema.model[16].branch(probe_x), atol=1e-5)
+        nchw_ema_branch = ema.ema.model[16].branch.to(memory_format=torch.contiguous_format)
+        assert torch.equal(refine_layer.branch(probe_x), nchw_ema_branch(probe_x))
     assert reloaded_meta["ema_updates"] == 17
 
     restored_scaler = torch.amp.GradScaler("cpu", enabled=True)

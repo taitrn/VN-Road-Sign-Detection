@@ -928,6 +928,7 @@ def _format_analysis(data: dict) -> list[tuple[str, str]]:
                     _fmt_num(alpha.get("min"), 5),
                     _fmt_num(alpha.get("mean"), 5),
                     _fmt_num(alpha.get("max"), 5),
+                    _fmt_num(alpha.get("effective_rms"), 5) if alpha.get("effective_rms") is not None else "—",
                 ])
         if size_rows:
             blocks.append(_table_block(
@@ -944,7 +945,7 @@ def _format_analysis(data: dict) -> list[tuple[str, str]]:
         if alpha_rows:
             blocks.append(_table_block(
                 "HighResolutionRefine.alpha Telemetry",
-                ["Experiment", "Seed", "Gates", "Min", "Mean", "Max"],
+                ["Experiment", "Seed", "Gates", "Min", "Mean", "Max", "Effective RMS"],
                 alpha_rows,
             ))
     conditions = data.get("conditions") or {}

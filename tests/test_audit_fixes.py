@@ -79,6 +79,9 @@ def test_refinement_wires_reduction_and_init_scale():
     layer = HighResolutionRefine(torch.nn.Identity(), reduction=8, init_scale=0.25)
     assert layer.branch[3].out_channels == 32
     assert layer.alpha.item() == pytest.approx(0.25)
+    bns = [m for m in layer.branch if isinstance(m, torch.nn.BatchNorm2d)]
+    assert len(bns) == 3
+    assert all(bn.eps == pytest.approx(1e-3) and bn.momentum == pytest.approx(0.03) for bn in bns)
     with pytest.raises(ValueError, match="reduction"):
         HighResolutionRefine(torch.nn.Identity(), reduction=3)
     with pytest.raises(ValueError, match="init_scale"):
@@ -94,18 +97,32 @@ def test_build_optimizer_excludes_refinement_alpha_from_weight_decay():
 
     model = DetectionModel("yolo26m.yaml", nc=52, verbose=False)
     install_refinement(model, True)
-    alpha = model.model[16].alpha
-    branch_conv = model.model[16].branch[0].weight
+    refine = model.model[16]
+    alpha = refine.alpha
+    conv_weights = [refine.branch[0].weight, refine.branch[3].weight, refine.branch[6].weight]
+    bn_params = [
+        refine.branch[1].weight, refine.branch[1].bias,
+        refine.branch[4].weight, refine.branch[4].bias,
+        refine.branch[7].weight, refine.branch[7].bias,
+    ]
 
     trainer = object.__new__(KhoaDetectionTrainer)
     trainer.data = {"nc": 52}
     trainer.args = SimpleNamespace(lr0=0.0002, warmup_bias_lr=0.0)
     optimizer = trainer.build_optimizer(model, name="AdamW", lr=0.0002, momentum=0.9, decay=0.0005)
 
+    all_opt_ids = [id(p) for g in optimizer.param_groups for p in g["params"]]
+    model_ids = [id(p) for p in model.parameters()]
+    assert len(all_opt_ids) == len(set(all_opt_ids)) == len(model_ids)
+
     alpha_groups = [g for g in optimizer.param_groups if any(p is alpha for p in g["params"])]
-    branch_groups = [g for g in optimizer.param_groups if any(p is branch_conv for p in g["params"])]
     assert len(alpha_groups) == 1 and alpha_groups[0]["weight_decay"] == 0.0
-    assert len(branch_groups) == 1 and branch_groups[0]["weight_decay"] == pytest.approx(0.0005)
+    for cw in conv_weights:
+        groups = [g for g in optimizer.param_groups if any(p is cw for p in g["params"])]
+        assert len(groups) == 1 and groups[0]["weight_decay"] == pytest.approx(0.0005)
+    for bp in bn_params:
+        groups = [g for g in optimizer.param_groups if any(p is bp for p in g["params"])]
+        assert len(groups) == 1 and groups[0]["weight_decay"] == 0.0
 
 
 def test_ema_gated_on_actual_optimizer_update(tmp_path):

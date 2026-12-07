@@ -433,9 +433,11 @@ class KhoaDetectionTrainer(DetectionTrainer):
         self.context.phase(self._require_epoch_update)
         from vn_tsd.pipelines.yolo.coco_eval import score_shards, assert_parity
         if self.context.world > 1 and getattr(self, "ema", None) is not None:
-            # Broadcast EMA parameters alongside Ultralytics' buffer broadcast so all ranks evaluate bit-identical weights.
+            # Broadcast both EMA parameters and BN buffers from rank 0 so all ranks evaluate bit-identical weights.
             for param in self.ema.ema.parameters():
                 dist.broadcast(param.data, src=0)
+            for buf in self.ema.ema.buffers():
+                dist.broadcast(buf, src=0)
         # Native validation owns distributed loader/EMA collectives and loss diagnostics.
         head = self.ema.ema.model[-1]
         end2end, xyxy = head.end2end, head.xyxy
