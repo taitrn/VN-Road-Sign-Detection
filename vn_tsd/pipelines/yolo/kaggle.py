@@ -422,8 +422,44 @@ class KaggleWorkflow:
             elif self.mode in SMOKE_MODES:
                 self.actions = self._diagnostic_smoke() if self.mode == "diagnostic_smoke" else self._smoke()
             elif self.mode in ("single", "factorial", "final_seeds"):
+                smoke_gate = None
+                if self.settings.get("run_smoke_first", False):
+                    completed_keys = {
+                        (r.get("experiment"), r.get("seed"))
+                        for r in self.matching()
+                        if r.get("state") == "completed"
+                    }
+                    planned_keys = {(p["experiment"], p["cfg"]["seed"]) for p in self.plan}
+                    if planned_keys and planned_keys.issubset(completed_keys):
+                        message("[Smoke gate] All planned runs are already verified completed; skipping redundant smoke run")
+                        smoke_gate = dict(status="skipped", reason="All planned runs already completed")
+                    else:
+                        display_banner(
+                            "Smoke Gate — Pre-Training Verification",
+                            f"Running isolated GPU smoke check before {self.mode} ({len(self.plan)} planned run(s))",
+                        )
+                        smoke_gate = self._smoke()
+                        display_stage("execution", smoke_gate, title="Smoke Gate Result", details=False)
+                        if smoke_gate.get("status") != "completed":
+                            self.actions = dict(
+                                status="failed",
+                                mode=self.mode,
+                                stopped_after="smoke_gate",
+                                smoke=smoke_gate,
+                                error=smoke_gate.get("error", "Pre-training smoke gate failed; full training aborted"),
+                            )
+                            self.steps["execution"] = "failed"
+                            return self.report("execution.json", self.actions)
+                        display_banner(
+                            f"Full Training — {self.mode}",
+                            f"Smoke gate passed; launching {len(self.plan)} scientific run(s)",
+                        )
                 launch_matrix(self.plan, self.cohort, self.root, recover=self.settings["recover"])
-                self.actions = dict(status="completed", mode=self.mode)
+                self.actions = dict(
+                    status="completed",
+                    mode=self.mode,
+                    **({"smoke": smoke_gate} if smoke_gate is not None else {}),
+                )
             elif self.mode == "recover":
                 for run in self._targets(pending=True):
                     recover_run(run["run_dir"], data_root=self.cache.root, device="cuda")

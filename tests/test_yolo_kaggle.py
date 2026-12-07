@@ -245,10 +245,44 @@ def test_preflight_execution_and_benchmark_do_not_launch_jobs(workflow, monkeypa
 @pytest.mark.parametrize("mode", ["single", "factorial", "final_seeds"])
 def test_training_modes_delegate_to_existing_matrix(workflow, monkeypatch, mode):
     workflow.mode = mode
+    workflow.settings["run_smoke_first"] = False
     calls = []
     monkeypatch.setattr(kaggle, "launch_matrix", lambda *args, **kwargs: calls.append((args, kwargs)))
     assert workflow.execute()["status"] == "completed"
     assert len(calls) == 1 and calls[0][1] == dict(recover=True)
+
+
+def test_run_smoke_first_gates_final_seeds_and_aborts_on_smoke_failure(workflow, monkeypatch):
+    workflow.mode = "final_seeds"
+    workflow.settings["run_smoke_first"] = True
+    workflow.plan = [dict(experiment="yolo_refine_on", cfg=dict(seed=s)) for s in (42, 7, 21, 123, 2026)]
+    order = []
+
+    # 1. Smoke fails -> launch_matrix must NOT run.
+    monkeypatch.setattr(workflow, "_smoke", lambda: (order.append("smoke_fail"), dict(status="failed", error="boom"))[1])
+    monkeypatch.setattr(kaggle, "launch_matrix", lambda *a, **kw: order.append("matrix"))
+    failed = workflow.execute()
+    assert failed["status"] == "failed" and failed["stopped_after"] == "smoke_gate"
+    assert order == ["smoke_fail"]
+
+    # 2. Smoke passes -> launch_matrix runs all 5 seeds immediately after.
+    order.clear()
+    monkeypatch.setattr(workflow, "_smoke", lambda: (order.append("smoke_ok"), dict(status="completed", run_dir="smoke-run"))[1])
+    passed = workflow.execute()
+    assert passed["status"] == "completed" and passed["mode"] == "final_seeds"
+    assert passed["smoke"]["status"] == "completed"
+    assert order == ["smoke_ok", "matrix"]
+
+    # 3. All 5 planned seeds already verified completed -> redundant smoke is skipped.
+    order.clear()
+    workflow.cohort = dict(identity="fixture")
+    workflow.inventory = [
+        dict(experiment="yolo_refine_on", seed=s, state="completed", cohort=workflow.cohort)
+        for s in (42, 7, 21, 123, 2026)
+    ]
+    skipped = workflow.execute()
+    assert skipped["status"] == "completed" and skipped["smoke"]["status"] == "skipped"
+    assert order == ["matrix"]
 
 
 def test_smoke_is_isolated_and_never_classified_as_science(workflow, cache_cfg, monkeypatch):
