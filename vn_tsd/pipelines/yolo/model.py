@@ -75,7 +75,7 @@ def load_checkpoint(path: str | Path, device: str = "cpu"):
         model,
         refine_cfg["enabled"],
         reduction=refine_cfg.get("reduction", 4),
-        init_scale=refine_cfg.get("init_scale", 0.0),
+        init_scale=refine_cfg.get("init_scale", 0.05),
     )
     model.load_state_dict(payload["state_dict"], strict=True)
     if any(not torch.isfinite(value).all() for value in model.state_dict().values() if value.is_floating_point()):

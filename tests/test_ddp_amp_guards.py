@@ -247,7 +247,7 @@ def test_nchw_checkpoint_reload_restores_refinement_ema_scaler_and_patience(cach
     reloaded_model, reloaded_meta = load_checkpoint(ckpt_path, device="cpu")
     refine_layer = reloaded_model.model[16]
     assert isinstance(refine_layer, HighResolutionRefine)
-    assert refine_layer.branch[2].out_channels == 64  # 256 // reduction(4)
+    assert refine_layer.branch[3].out_channels == 64  # 256 // reduction(4)
     assert refine_layer.alpha.item() == pytest.approx(0.375)
     assert reloaded_meta["ema_updates"] == 17
 

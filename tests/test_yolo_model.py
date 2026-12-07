@@ -10,8 +10,8 @@ from vn_tsd.pipelines.yolo.predict import letterbox, original_box
 
 
 def test_identity_gradients_and_cost():
-    layer = HighResolutionRefine(torch.nn.Identity())
-    assert sum(p.numel() for p in layer.parameters()) == 35073
+    layer = HighResolutionRefine(torch.nn.Identity(), init_scale=0.0)
+    assert sum(p.numel() for p in layer.parameters()) == 36225
     feature = torch.randn(2, 256, 8, 8)
     assert torch.equal(feature, layer(feature))
     optimizer = torch.optim.SGD(layer.parameters(), lr=0.1)
@@ -22,6 +22,21 @@ def test_identity_gradients_and_cost():
     optimizer.zero_grad()
     layer(feature).square().mean().backward()
     assert all(p.grad.abs().sum() > 0 for p in layer.branch.parameters())
+
+
+def test_layerscale_default_init_activates_branch_on_step_one():
+    layer = HighResolutionRefine(torch.nn.Identity())
+    assert layer.alpha.item() == pytest.approx(0.05)
+    assert sum(isinstance(m, torch.nn.BatchNorm2d) for m in layer.branch) == 3
+    feature = torch.randn(2, 256, 8, 8)
+    output = layer(feature)
+    assert not torch.equal(feature, output)
+    output.square().mean().backward()
+    assert torch.isfinite(layer.alpha.grad) and layer.alpha.grad.abs() > 0
+    assert all(
+        p.grad is not None and torch.isfinite(p.grad).all() and p.grad.abs().sum() > 0
+        for p in layer.branch.parameters()
+    )
 
 
 def test_install_preserves_graph_rng_and_common_weights():

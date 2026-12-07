@@ -8,7 +8,7 @@ from pathlib import Path
 ULTRALYTICS_VERSION = "8.4.202"
 MODEL_DEFAULTS = dict(family="yolo", weights="yolo26m.pt", imgsz=640, pretrained=True,
                       score_thresh=0.001, nms_thresh=0.5, detections_per_img=100,
-                      refine=dict(enabled=False, reduction=4, init_scale=0.0))
+                      refine=dict(enabled=False, reduction=4, init_scale=0.05))
 TRAIN_DEFAULTS = dict(epochs=50, optimizer="AdamW", lr0=0.0002, momentum=0.9, weight_decay=0.0005,
                       lrf=0.01, warmup_epochs=3.0, cos_lr=True, close_mosaic=10, freeze=0, cls_pw=0.0,
                       batch_size=8, amp=True, require_wandb=True, early_stopping_patience=10)
@@ -46,8 +46,9 @@ def validate_config(cfg: dict) -> dict:
         raise ValueError("Invalid refinement configuration")
     for key, value in MODEL_DEFAULTS["refine"].items():
         refinement.setdefault(key, value)
-    if not isinstance(refinement["enabled"], bool) or refinement["reduction"] != 4 or refinement["init_scale"] != 0.0:
-        raise ValueError("Refinement v1 requires reduction=4 and init_scale=0")
+    if not isinstance(refinement["enabled"], bool) or refinement["reduction"] != 4:
+        raise ValueError("Refinement requires boolean enabled and reduction=4")
+    _number(refinement["init_scale"], "model.refine.init_scale", 0.0, 1.0)
     for key in ("score_thresh", "nms_thresh"):
         _number(model[key], f"model.{key}", 0, 1)
     _number(model["detections_per_img"], "detections_per_img", 1, 100, integer=True)

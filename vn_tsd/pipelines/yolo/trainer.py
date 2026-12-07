@@ -279,7 +279,7 @@ class KhoaDetectionTrainer(DetectionTrainer):
             model,
             refine_cfg["enabled"],
             reduction=refine_cfg.get("reduction", 4),
-            init_scale=refine_cfg.get("init_scale", 0.0),
+            init_scale=refine_cfg.get("init_scale", 0.05),
         )
         return model
 

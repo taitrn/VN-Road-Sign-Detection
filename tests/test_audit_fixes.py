@@ -77,7 +77,7 @@ def test_refinement_wires_reduction_and_init_scale():
     from vn_tsd.pipelines.yolo.refine import HighResolutionRefine
 
     layer = HighResolutionRefine(torch.nn.Identity(), reduction=8, init_scale=0.25)
-    assert layer.branch[2].out_channels == 32
+    assert layer.branch[3].out_channels == 32
     assert layer.alpha.item() == pytest.approx(0.25)
     with pytest.raises(ValueError, match="reduction"):
         HighResolutionRefine(torch.nn.Identity(), reduction=3)
