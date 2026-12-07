@@ -388,3 +388,63 @@ def test_kaggle_stage_formatters_render_tables_and_fallback(capsys):
     kaggle.display_banner("Test Stage", "Subtitle")
     out = capsys.readouterr().out
     assert "Test Stage" in out
+
+
+def test_assert_parity_handles_small_cudnn_fp32_ulp_and_reports_diffs():
+    from vn_tsd.pipelines.yolo.coco_eval import assert_parity
+
+    ref = dict(
+        predictions=[dict(image_id=1, category_id=0, bbox=[100.0, 200.0, 20.0, 20.0], score=0.85)],
+        metrics={"mAP50-95": 0.5, "mAP50": 0.7, "mAP75": 0.5, "AR100": 0.6},
+        extended={"AP_small": 0.3},
+    )
+    # 2e-4 px / 1e-5 score cuDNN FP32 rounding passes.
+    cand_ok = dict(
+        predictions=[dict(image_id=1, category_id=0, bbox=[100.0002, 200.0, 20.0, 20.0], score=0.85001)],
+        metrics=dict(ref["metrics"]),
+        extended=dict(ref["extended"]),
+    )
+    assert_parity(ref, cand_ok)
+
+    # Real 1e-3 px drift still fails with diagnostic diff in message.
+    cand_bad = dict(
+        predictions=[dict(image_id=1, category_id=0, bbox=[100.001, 200.0, 20.0, 20.0], score=0.85)],
+        metrics=dict(ref["metrics"]),
+        extended=dict(ref["extended"]),
+    )
+    with pytest.raises(ValueError, match=r"bbox_diff=1\.000e-03"):
+        assert_parity(ref, cand_bad)
+
+
+def test_tracking_start_clears_wandb_service_and_redacts_error_secret(cache_cfg, tmp_path, monkeypatch):
+    import os
+    from vn_tsd.pipelines.yolo import tracking as tracking_mod
+
+    sentinel = "secret-api-key-999999"
+    monkeypatch.setenv("WANDB_API_KEY", sentinel)
+    monkeypatch.setenv("WANDB_MODE", "online")
+    monkeypatch.setenv("WANDB_SERVICE", "stale-socket-id")
+    cache_cfg["train"]["require_wandb"] = True
+    cache_cfg["train"]["run_name"] = "test_run"
+    monkeypatch.setattr(
+        tracking_mod,
+        "tracking_preflight",
+        lambda cfg: dict(base_url="https://api.forge.coreweave.com", entity="HCMUT_DL", project="BTL"),
+    )
+
+    seen_service = {}
+
+    def fake_init(**kwargs):
+        seen_service["value"] = os.environ.get("WANDB_SERVICE")
+        raise RuntimeError(f"CommError: forbidden for key {sentinel}")
+
+    fake_wandb = SimpleNamespace(run=None, init=fake_init, Settings=lambda **kw: kw)
+    monkeypatch.setitem(sys.modules, "wandb", fake_wandb)
+
+    tracker = tracking_mod.Tracking(cache_cfg, tmp_path, True)
+    with pytest.raises(RuntimeError) as caught:
+        tracker.start()
+    assert seen_service["value"] is None
+    msg = str(caught.value)
+    assert "CommError" in msg and "HCMUT_DL" in msg and "BTL" in msg
+    assert sentinel not in msg and "[REDACTED]" in msg

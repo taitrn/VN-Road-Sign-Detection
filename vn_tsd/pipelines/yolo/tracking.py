@@ -54,6 +54,8 @@ class Tracking:
         if wandb.run is not None:
             raise RuntimeError("Finish the existing W&B run before starting an experiment")
         try:
+            # Avoid inheriting a stale wandb-core service from a parent notebook/launcher process.
+            os.environ.pop("WANDB_SERVICE", None)
             self.run = wandb.init(entity=settings["entity"], project=settings["project"],
                                   name=self.cfg["train"]["run_name"], config=self.cfg,
                                   dir=str(self.run_dir), mode="online",
@@ -62,10 +64,21 @@ class Tracking:
                 raise RuntimeError("W&B did not return an online run")
             save_json(dict(id=self.run.id, url=self.run.url, api_base_url=settings["base_url"],
                            entity=settings["entity"], project=settings["project"]), self.run_dir / "wandb_run.json")
-        except Exception:
+        except Exception as error:
             self.run = self.run or wandb.run
-            self.finish(False)
-            raise RuntimeError("W&B run initialization failed; verify endpoint and project permissions") from None
+            try:
+                self.finish(False)
+            except Exception:
+                self.run = None
+            detail = f"{type(error).__name__}: {error}"
+            key = os.environ.get("WANDB_API_KEY", "").strip()
+            if key:
+                detail = detail.replace(key, "[REDACTED]")
+            raise RuntimeError(
+                f"W&B run initialization failed ({detail[:300]}); "
+                f"verify endpoint={settings['base_url']} entity={settings['entity']} "
+                f"project={settings['project']} and project permissions"
+            ) from None
 
     def log(self, row):
         if self.run is not None:

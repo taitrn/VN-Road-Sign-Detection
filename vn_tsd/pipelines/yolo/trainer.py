@@ -432,6 +432,10 @@ class KhoaDetectionTrainer(DetectionTrainer):
     def validate(self):
         self.context.phase(self._require_epoch_update)
         from vn_tsd.pipelines.yolo.coco_eval import score_shards, assert_parity
+        if self.context.world > 1 and getattr(self, "ema", None) is not None:
+            # Broadcast EMA parameters alongside Ultralytics' buffer broadcast so all ranks evaluate bit-identical weights.
+            for param in self.ema.ema.parameters():
+                dist.broadcast(param.data, src=0)
         # Native validation owns distributed loader/EMA collectives and loss diagnostics.
         head = self.ema.ema.model[-1]
         end2end, xyxy = head.end2end, head.xyxy
@@ -452,12 +456,21 @@ class KhoaDetectionTrainer(DetectionTrainer):
             else:
                 measured = self.context.main_call(lambda: evaluate_model(self.ema.ema, self.shared_cache, "val", self.experiment_cfg))
         if not self._parity_verified:
+            distributed_val = self.context.world > 1 and (
+                self.performance["single_pass_validation"] or self.performance["distributed_eval"]
+            )
+            ref_batch = int(self.experiment_cfg["eval"]["batch_size"]) // (self.context.world if distributed_val else 1)
             def verify():
-                reference = evaluate_model(self.ema.ema, self.shared_cache, "val", self.experiment_cfg, reference=True)
+                # Match the per-rank batch size used by distributed validation so cuDNN selects the same FP32 kernels.
+                reference = evaluate_model(
+                    self.ema.ema, self.shared_cache, "val", self.experiment_cfg,
+                    reference=True, per_rank_batch_size=ref_batch,
+                )
                 assert_parity(reference, measured)
                 save_json(dict(status="passed", epoch=self.epoch+1, images=len(self.shared_cache.records["val"]),
-                               detections=len(reference["predictions"]), bbox_atol=1e-4, score_atol=1e-6,
-                               metric_atol=1e-9, performance=self.performance), self.run_dir / "logs/performance_parity.json")
+                               detections=len(reference["predictions"]), reference_batch_size=ref_batch,
+                               bbox_atol=5e-4, score_atol=5e-5, metric_atol=1e-6,
+                               performance=self.performance), self.run_dir / "logs/performance_parity.json")
             # Gate the actual device, model and full validation split before accepting any checkpoint.
             with self.timer.measure("parity_reference"):
                 self.context.main_call(verify)

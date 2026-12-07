@@ -362,8 +362,8 @@ class KaggleWorkflow:
         precision = precision or self.settings.get("smoke_precision", "amp")
         if precision not in ("fp32", "amp"):
             raise ValueError("smoke_precision must be fp32 or amp")
-        if not 8 <= limit <= 32 or not 1 <= epochs <= 2:
-            raise ValueError("Smoke mode supports 8..32 images per split and 1..2 epochs; use a scientific mode for longer runs")
+        if not 8 <= limit <= 64 or not 1 <= epochs <= 2:
+            raise ValueError("Smoke mode supports 8..64 images per split and 1..2 epochs; use a scientific mode for longer runs")
         workspace = self.repo / "outputs/_smoke" / uuid.uuid4().hex
         subset = ProcessedCache(self.cache.root, self.cache.names,
                                 {s: records[:limit] for s, records in self.cache.records.items()}, self.cache.identity)

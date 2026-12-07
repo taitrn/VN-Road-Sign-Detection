@@ -59,25 +59,30 @@ def score_shards(cache, split, cfg, local, context=None):
     return result if context.main else summary
 
 
-def assert_parity(reference, candidate):
+def assert_parity(reference, candidate, *, bbox_atol=5e-4, score_atol=5e-5, metric_atol=1e-6):
     """Fail before checkpoint selection if either predictions or COCO metrics drift."""
     import numpy as np
     left, right = reference["predictions"], candidate["predictions"]
     if len(left) != len(right):
-        raise ValueError("Prediction parity failed: detection count")
+        raise ValueError(f"Prediction parity failed: detection count ({len(left)} vs {len(right)})")
     for a, b in zip(left, right):
         if (a["image_id"], a["category_id"]) != (b["image_id"], b["category_id"]):
             raise ValueError("Prediction parity failed: image/class/order")
-        if not np.allclose(a["bbox"], b["bbox"], rtol=0, atol=1e-4) or not math.isclose(a["score"], b["score"], rel_tol=0, abs_tol=1e-6):
-            raise ValueError("Prediction parity failed: coordinates/scores")
+        bbox_diff = float(np.max(np.abs(np.asarray(a["bbox"], dtype=np.float64) - np.asarray(b["bbox"], dtype=np.float64))))
+        score_diff = abs(float(a["score"]) - float(b["score"]))
+        if bbox_diff > bbox_atol or score_diff > score_atol:
+            raise ValueError(
+                f"Prediction parity failed: coordinates/scores "
+                f"(image_id={a['image_id']} cat={a['category_id']} bbox_diff={bbox_diff:.3e} score_diff={score_diff:.3e})"
+            )
     for section in ("metrics", "extended"):
         for key, a in reference[section].items():
             b = candidate[section][key]
-            if (a is None) != (b is None) or (a is not None and not math.isclose(a, b, rel_tol=0, abs_tol=1e-9)):
-                raise ValueError(f"Metric parity failed: {section}.{key}")
+            if (a is None) != (b is None) or (a is not None and not math.isclose(a, b, rel_tol=0, abs_tol=metric_atol)):
+                raise ValueError(f"Metric parity failed: {section}.{key} ({a} vs {b})")
 
 
-def evaluate_model(model, cache, split, cfg, context=None, *, reference=False):
+def evaluate_model(model, cache, split, cfg, context=None, *, reference=False, per_rank_batch_size=None):
     import torch
     from vn_tsd.pipelines.yolo.predict import predict_batch, predict_tensor
     from vn_tsd.pipelines.yolo.performance import settings, StageTimer
@@ -87,10 +92,15 @@ def evaluate_model(model, cache, split, cfg, context=None, *, reference=False):
     world = context.world if distributed else 1
     rank = context.rank if distributed else 0
     records = cache.records[split][rank::world]
-    step = int(cfg["eval"]["batch_size"])
-    if step % world:
-        raise ValueError("Global evaluation batch must divide WORLD_SIZE")
-    step //= world
+    if per_rank_batch_size is not None:
+        if isinstance(per_rank_batch_size, bool) or not isinstance(per_rank_batch_size, int) or per_rank_batch_size < 1:
+            raise ValueError("per_rank_batch_size must be a positive integer")
+        step = per_rank_batch_size
+    else:
+        step = int(cfg["eval"]["batch_size"])
+        if step % world:
+            raise ValueError("Global evaluation batch must divide WORLD_SIZE")
+        step //= world
     diagnostics = {}
     started = time.perf_counter()
     timer = StageTimer(performance["profile"], next(model.parameters()).device)

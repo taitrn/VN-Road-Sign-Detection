@@ -229,7 +229,7 @@ def test_mode_planning_and_runtime_overrides(workflow, monkeypatch, mode, expect
     assert all(row["train"]["batch_size"] == 8 and row["evaluation"]["batch_size"] == 16 for row in result)
     if mode == "smoke":
         assert workflow.cohort["purpose"] == "smoke" and result[0]["purpose"] == "smoke"
-        assert result[0]["train"]["epochs"] == 1 and result[0]["smoke_images_per_split"] == 8
+        assert result[0]["train"]["epochs"] == 1 and result[0]["smoke_images_per_split"] == 64
         workflow.inventory = [dict(cohort={"git_commit": "fixture"}, state="completed")]
         assert workflow.matching() == []
 
