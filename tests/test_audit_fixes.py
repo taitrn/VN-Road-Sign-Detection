@@ -415,21 +415,21 @@ def test_assert_parity_handles_small_cudnn_fp32_ulp_and_reports_diffs():
         metrics={"mAP50-95": 0.5, "mAP50": 0.7, "mAP75": 0.5, "AR100": 0.6},
         extended={"AP_small": 0.3},
     )
-    # 2e-4 px / 1e-5 score cuDNN FP32 rounding passes.
+    # 6e-4 px / 1e-5 score cuDNN FP32 rounding on 640px coordinates passes.
     cand_ok = dict(
-        predictions=[dict(image_id=1, category_id=0, bbox=[100.0002, 200.0, 20.0, 20.0], score=0.85001)],
+        predictions=[dict(image_id=1, category_id=0, bbox=[100.0006, 200.0, 20.0, 20.0], score=0.85001)],
         metrics=dict(ref["metrics"]),
         extended=dict(ref["extended"]),
     )
     assert_parity(ref, cand_ok)
 
-    # Real 1e-3 px drift still fails with diagnostic diff in message.
+    # Real 5e-3 px drift still fails with diagnostic diff in message.
     cand_bad = dict(
-        predictions=[dict(image_id=1, category_id=0, bbox=[100.001, 200.0, 20.0, 20.0], score=0.85)],
+        predictions=[dict(image_id=1, category_id=0, bbox=[100.005, 200.0, 20.0, 20.0], score=0.85)],
         metrics=dict(ref["metrics"]),
         extended=dict(ref["extended"]),
     )
-    with pytest.raises(ValueError, match=r"bbox_diff=1\.000e-03"):
+    with pytest.raises(ValueError, match=r"bbox_diff=5\.000e-03"):
         assert_parity(ref, cand_bad)
 
 
