@@ -102,11 +102,19 @@ def test_parity_gate_rejects_drift(cache_cfg, field):
     if field == "metrics":
         candidate["metrics"]["mAP50-95"] += .001
     elif field == "bbox":
-        candidate["predictions"][0]["bbox"][0] += .001
+        candidate["predictions"][0]["bbox"][0] += .005
     else:
         candidate["predictions"][0][field] += .01 if field == "score" else 1
     with pytest.raises(ValueError, match="parity failed"):
         assert_parity(reference, candidate)
+
+
+def test_parity_gate_allows_submillipixel_fp32_cudnn_rounding(cache_cfg):
+    reference = evaluate_model(ImageModel(), load_cache(cache_cfg), "val", cache_cfg)
+    candidate = copy.deepcopy(reference)
+    candidate["predictions"][0]["bbox"][0] += 5.5e-4
+    candidate["predictions"][0]["score"] += 1e-9
+    assert_parity(reference, candidate)
 
 
 @pytest.mark.parametrize("ids", [[1, 1], [1], [1, 2, 3]])

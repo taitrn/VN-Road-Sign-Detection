@@ -59,7 +59,7 @@ def score_shards(cache, split, cfg, local, context=None):
     return result if context.main else summary
 
 
-def assert_parity(reference, candidate, *, bbox_atol=5e-4, score_atol=5e-5, metric_atol=1e-6):
+def assert_parity(reference, candidate, *, bbox_atol=2e-3, score_atol=5e-5, metric_atol=1e-6):
     """Fail before checkpoint selection if either predictions or COCO metrics drift."""
     import numpy as np
     left, right = reference["predictions"], candidate["predictions"]

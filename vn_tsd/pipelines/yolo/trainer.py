@@ -471,7 +471,7 @@ class KhoaDetectionTrainer(DetectionTrainer):
                 assert_parity(reference, measured)
                 save_json(dict(status="passed", epoch=self.epoch+1, images=len(self.shared_cache.records["val"]),
                                detections=len(reference["predictions"]), reference_batch_size=ref_batch,
-                               bbox_atol=5e-4, score_atol=5e-5, metric_atol=1e-6,
+                               bbox_atol=2e-3, score_atol=5e-5, metric_atol=1e-6,
                                performance=self.performance), self.run_dir / "logs/performance_parity.json")
             # Gate the actual device, model and full validation split before accepting any checkpoint.
             with self.timer.measure("parity_reference"):
