@@ -69,8 +69,11 @@ def test_only_main_rank_starts_one_online_tracker(cache_cfg, tmp_path, monkeypat
     cfg = validate_config(cache_cfg)
     cfg["train"]["require_wandb"] = True
     calls = []
+    defined = []
     class Run:
         id, url = "fixture", "https://example.invalid/run"
+        def define_metric(self, name, **kwargs):
+            defined.append((name, kwargs))
         def finish(self, **kwargs):
             calls.append(("finish", kwargs))
         def log(self, payload, step):
@@ -91,6 +94,9 @@ def test_only_main_rank_starts_one_online_tracker(cache_cfg, tmp_path, monkeypat
     main.finish(True)
     assert [c[0] for c in calls] == ["init", "finish"]
     assert calls[0][1]["settings"]["base_url"] == "https://api.forge.coreweave.com"
+    assert defined[0] == ("epoch", {})
+    assert ("val/*", {"step_metric": "epoch"}) in defined
+    assert ("refine/*", {"step_metric": "epoch"}) in defined
 
 
 def test_tracking_failure_cannot_be_silently_disabled(cache_cfg, tmp_path, monkeypatch):
@@ -101,10 +107,28 @@ def test_tracking_failure_cannot_be_silently_disabled(cache_cfg, tmp_path, monke
         Tracking(cfg, tmp_path, True).start()
 
 
-def test_final_test_metrics_are_logged_without_missing_values(cache_cfg, tmp_path):
-    payloads = []
+def test_final_test_metrics_update_summary_without_bar_charts_or_gt_counts(cache_cfg, tmp_path):
+    logged = []
+    summary = {}
     tracking = Tracking(validate_config(cache_cfg), tmp_path, True)
-    tracking.run = SimpleNamespace(log=payloads.append)
-    tracking.log_evaluation("test", dict(metrics={"mAP50-95": 0.4, "AR100": None},
-                                         extended={"AP_small": 0.2, "AR100_small": None}))
-    assert payloads == [{"test/mAP50-95": 0.4, "test/AP_small": 0.2}]
+    tracking.run = SimpleNamespace(log=lambda payload, step=None: logged.append((payload, step)), summary=summary)
+    tracking.log(dict(
+        epoch=1, train_loss=2.0, val_loss=1.5, lr=1e-4, is_best=True, patience_count=0,
+        **{"mAP50-95": 0.35, "mAP50": 0.55, "mAP75": 0.40, "AR100": 0.45},
+        extended={"AP_small": 0.25, "mAP_small": 0.25, "n_gt_small": 393, "classes_with_gt": 52},
+    ))
+    assert len(logged) == 1
+    epoch_payload, step = logged[0]
+    assert step == 1
+    assert epoch_payload["val/mAP50-95"] == 0.35
+    assert "val/n_gt_small" not in epoch_payload
+    assert "val/AP_small" not in epoch_payload
+
+    logged.clear()
+    tracking.log_evaluation("test", dict(
+        metrics={"mAP50-95": 0.4, "AR100": None},
+        extended={"AP_small": 0.2, "mAP_small": 0.2, "AR100_small": None,
+                  "n_gt_small": 635, "n_gt_medium": 185, "classes_with_gt": 52},
+    ))
+    assert logged == []
+    assert summary == {"test/mAP50-95": 0.4, "test/AP_small": 0.2}

@@ -74,6 +74,10 @@ def tracking_preflight(cfg, *, timeout=15, resolve_entity=False):
     return settings
 
 
+_EPOCH_STEP_METRICS = ("train_loss", "val_loss", "lr", "val/*", "refine/*", "is_best", "patience_count")
+_SUMMARY_EXTENDED_KEYS = ("AP_small", "AR100_small", "mAP_medium", "mAP_large", "AR100_medium", "AR100_large")
+
+
 class Tracking:
     def __init__(self, cfg, run_dir, main):
         self.cfg, self.run_dir, self.main = cfg, run_dir, main
@@ -98,6 +102,11 @@ class Tracking:
                                   settings=wandb.Settings(base_url=settings["base_url"], init_timeout=60))
             if self.run is None:
                 raise RuntimeError("W&B did not return an online run")
+            define_metric = getattr(self.run, "define_metric", None)
+            if callable(define_metric):
+                define_metric("epoch")
+                for prefix in _EPOCH_STEP_METRICS:
+                    define_metric(prefix, step_metric="epoch")
             save_json(dict(id=self.run.id, url=self.run.url, api_base_url=settings["base_url"],
                            entity=settings["entity"], project=settings["project"]), self.run_dir / "wandb_run.json")
         except Exception as error:
@@ -121,7 +130,6 @@ class Tracking:
             payload = {key: row[key] for key in ("epoch", "train_loss", "val_loss", "lr", "is_best", "patience_count")}
             payload.update({f"val/{key}": row[key] for key in ("mAP50-95", "mAP50", "mAP75", "AR100")
                             if row.get(key) is not None})
-            payload.update({f"val/{key}": value for key, value in row["extended"].items() if value is not None})
             alpha = row.get("refine_alpha")
             if isinstance(alpha, dict):
                 for stat in ("min", "mean", "max", "effective_rms"):
@@ -133,8 +141,11 @@ class Tracking:
     def log_evaluation(self, split, result):
         if self.run is not None:
             payload = {f"{split}/{key}": value for key, value in result["metrics"].items() if value is not None}
-            payload.update({f"{split}/{key}": value for key, value in result["extended"].items() if value is not None})
-            self.run.log(payload)
+            extended = result.get("extended") or {}
+            payload.update({f"{split}/{key}": extended[key] for key in _SUMMARY_EXTENDED_KEYS
+                            if extended.get(key) is not None})
+            if payload:
+                self.run.summary.update(payload)
 
     def finish(self, success):
         if self.run is not None:
