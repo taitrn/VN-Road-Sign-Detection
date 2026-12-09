@@ -1,25 +1,29 @@
 """Safe, explicit GitHub source selection for the YOLO Kaggle notebook."""
 from __future__ import annotations
 
+import io
+import os
 import re
 import importlib.metadata
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
-from vn_tsd.pipelines.yolo.progress import reported, run_streamed
+from vn_tsd.pipelines.yolo.progress import message, reported, run_streamed
 
 REPOSITORY_URL = "https://github.com/taitrn/VN-Road-Sign-Detection.git"
 
 
 @reported("Dependency installation")
-def install_dependencies(repo):
+def install_dependencies(repo, *, quiet=False):
     """Install declared extras while retaining an existing torch/torchvision pair.
 
     This bootstrap helper uses only the standard library, before project extras
     are installed. Incompatible existing versions fail resolution instead of
     silently replacing Kaggle's CUDA wheels.
     """
+    started = time.monotonic()
     retained = {}
     for name in ("torch", "torchvision"):
         try:
@@ -32,16 +36,31 @@ def install_dependencies(repo):
         command = [sys.executable, "-m", "pip", "install", "-e", ".[detect,dev]"]
         if retained:
             command += ["--constraint", str(constraint)]
+        buffer = io.StringIO() if quiet else None
         try:
-            run_streamed(command, cwd=repo, check=True, label="pip install")
+            kwargs = dict(cwd=repo, check=True, label="pip install")
+            if buffer is not None:
+                kwargs["stream"] = buffer
+            run_streamed(command, **kwargs)
         except subprocess.CalledProcessError:
+            if buffer is not None and buffer.getvalue():
+                sys.stdout.write(buffer.getvalue())
+                sys.stdout.flush()
             raise RuntimeError("Dependency installation failed. Check Internet access and the pinned requirements. "
                                "The existing torch/torchvision pair was constrained; use a compatible Kaggle image "
                                "rather than replacing its CUDA wheels implicitly.") from None
     for name, version in retained.items():
         if importlib.metadata.version(name) != version:
             raise RuntimeError(f"{name} changed during installation; restart with a compatible environment")
+    if quiet:
+        kept = ", ".join(f"{k}={v}" for k, v in retained.items()) or "none"
+        message(f"[Dependencies] Ready in {time.monotonic() - started:.1f}s (retained: {kept})")
     return dict(status="completed", extras=["detect", "dev"], retained=retained)
+
+
+def _bootstrap_git(command, *, timeout=600, check=True):
+    label = "GitHub source " + next((part for part in command if part in ("clone", "fetch", "ls-remote")), command[1])
+    return run_streamed(command, timeout=timeout, check=check, label=label, sanitize=False)
 
 
 def _git(path, *arguments):
@@ -53,7 +72,7 @@ def _git(path, *arguments):
 
 
 @reported("Source revision verification")
-def checkout_source(destination, *, url=REPOSITORY_URL, branch="yolo", commit=None):
+def checkout_source(destination, *, url=REPOSITORY_URL, branch="yolo", commit=None, fetch_latest=False):
     """Clone a new checkout or select a cached revision without pulling or resetting.
 
     Fetch missing requested revisions only after verifying a clean, matching
@@ -62,6 +81,7 @@ def checkout_source(destination, *, url=REPOSITORY_URL, branch="yolo", commit=No
     destination = Path(destination).resolve()
     if not branch or branch.startswith("-") or (commit and not re.fullmatch(r"[0-9a-fA-F]{40}", commit)):
         raise ValueError("Use an explicit branch and optional full 40-character commit SHA")
+    cloned = False
     if not destination.exists():
         available = run_streamed(["git", "ls-remote", "--exit-code", "--heads", url,
                                   f"refs/heads/{branch}"], check=False, label="Check remote branch", timeout=120)
@@ -69,6 +89,7 @@ def checkout_source(destination, *, url=REPOSITORY_URL, branch="yolo", commit=No
             raise RuntimeError(f"Remote branch {branch!r} is unavailable; publish it manually before Kaggle training")
         run_streamed(["git", "clone", "--progress", "--branch", branch, "--single-branch", "--", url,
                       str(destination)], check=True, label="Clone repository")
+        cloned = True
     if not (destination / ".git").exists():
         raise ValueError("Existing source directory is not a Git checkout")
     if _git(destination, "status", "--porcelain", "--untracked-files=all"):
@@ -85,6 +106,8 @@ def checkout_source(destination, *, url=REPOSITORY_URL, branch="yolo", commit=No
             arguments.append("--unshallow")
         run_streamed([*arguments, "origin", f"refs/heads/{branch}:refs/remotes/origin/{branch}"],
                      label="Fetch requested source revision", timeout=180)
+    if fetch_latest and not cloned and not commit:
+        fetch()
     try:
         branch_sha, actual = resolve()
     except RuntimeError:

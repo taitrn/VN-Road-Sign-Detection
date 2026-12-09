@@ -202,12 +202,8 @@ def test_reported_preserves_results_failures_and_skip(capsys):
 
 
 def bootstrap_context():
-    notebook = json.loads((Path(__file__).resolve().parents[1] / 'notebooks/04_train_yolo26m.ipynb').read_text(encoding='utf-8'))
-    source = ''.join([c for c in notebook['cells'] if c['cell_type']=='code'][1]['source'])
-    # Execute just the stdlib bridge, without acquiring any remote source.
-    context = dict(Path=Path, os=os, sys=sys, subprocess=subprocess)
-    exec(source[:source.index('if shutil.which')], context)
-    return context
+    from tools.yolo_source import _bootstrap_git
+    return {"_bootstrap_git": _bootstrap_git}
 
 
 def test_bootstrap_streams_carriage_returns_and_failure(capsys):

@@ -276,14 +276,17 @@ def test_profile_uses_local_image_denominator_for_native_ddp_times(tmp_path):
 
 
 def test_notebook_exposes_performance_in_existing_configuration_cell():
+    from vn_tsd.pipelines.yolo.kaggle import normalize_kaggle_settings
     path = Path(__file__).resolve().parents[1] / "notebooks/04_train_yolo26m.ipynb"
     notebook = json.loads(path.read_text(encoding="utf-8"))
-    assert len(notebook["cells"]) == 30
+    assert len(notebook["cells"]) == 12
     scope = {}
     exec("".join(notebook["cells"][1]["source"]), scope)
-    runtime = scope["SETTINGS"]["runtime_overrides"]
+    resolved = normalize_kaggle_settings(scope["SETTINGS"])
+    runtime = resolved["runtime_overrides"]
     assert runtime["num_workers"] == 2 and runtime["pin_memory"]
     controls = settings(dict(runtime_cfg=runtime))
-    assert controls["single_pass_validation"] and controls["distributed_eval"] and controls["profile"]
+    assert controls["single_pass_validation"] and controls["distributed_eval"] and not controls["profile"]
+    assert controls["cudnn_benchmark"] and controls["parity_once_per_variant"] and controls["skip_native_checkpoints"]
     assert controls["ram_cache_mb"] == 256
     assert set(runtime) == {"num_workers", "pin_memory", "yolo_performance"}

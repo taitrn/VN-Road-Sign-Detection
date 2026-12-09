@@ -2,10 +2,13 @@
 from __future__ import annotations
 
 import csv
+import copy
 import hashlib
+import io
 import json
 import math
-import io
+import os
+import pickle
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -94,6 +97,76 @@ class ProcessedCache:
                     categories=[dict(id=i, name=name) for i, name in enumerate(self.names)])
 
 
+_VERIFIED_CACHE_MEMO: dict[tuple[str, tuple[str, ...], str], ProcessedCache] = {}
+
+
+def _dataset_fingerprint(root: Path, class_table: str | Path, splits: tuple[str, ...]) -> tuple[str, int] | None:
+    """Fast metadata + directory stat fingerprint; returns None if structure requires full check."""
+    try:
+        table_path = Path(class_table)
+        if not table_path.is_absolute():
+            table_path = REPO_ROOT / table_path
+        if not (root / "data.yaml").is_file() or not (root / "meta.json").is_file() or not table_path.is_file():
+            return None
+        parts: list[Any] = [
+            file_hash(root / "data.yaml"),
+            file_hash(root / "meta.json"),
+            file_hash(table_path),
+        ]
+        total_images = 0
+        for split in splits:
+            img_dir = root / "images" / split
+            lbl_dir = root / "labels" / split
+            if not img_dir.is_dir() or not lbl_dir.is_dir():
+                return None
+            imgs = []
+            with os.scandir(img_dir) as it:
+                for entry in it:
+                    if entry.is_symlink() or entry.is_dir():
+                        return None
+                    ext = os.path.splitext(entry.name)[1].lower()
+                    if ext in EXTENSIONS:
+                        st = entry.stat()
+                        imgs.append((entry.name, st.st_size, st.st_mtime_ns))
+            lbls = []
+            with os.scandir(lbl_dir) as it:
+                for entry in it:
+                    if entry.is_symlink() or entry.is_dir():
+                        return None
+                    if entry.name.lower().endswith(".txt"):
+                        st = entry.stat()
+                        lbls.append((entry.name, st.st_size, st.st_mtime_ns))
+            imgs.sort()
+            lbls.sort()
+            total_images += len(imgs)
+            parts.append((split, imgs, lbls))
+        return content_hash(parts), total_images
+    except OSError:
+        return None
+
+
+def _slice_cache(full: ProcessedCache, splits: tuple[str, ...]) -> ProcessedCache:
+    ident = copy.deepcopy(full.identity)
+    ident["splits"] = {s: ident["splits"][s] for s in splits}
+    return ProcessedCache(
+        root=full.root,
+        names=list(full.names),
+        records={s: copy.deepcopy(full.records[s]) for s in splits},
+        identity=ident,
+    )
+
+
+def save_verified_cache(cache: ProcessedCache, destination: str | Path, class_table: str | Path = "configs/classes.csv") -> Path:
+    """Persist a pre-verified full-dataset cache for child processes in the same Kaggle session."""
+    dest = Path(destination).resolve()
+    fp = _dataset_fingerprint(cache.root, class_table, tuple(cache.records.keys()))
+    if fp is not None:
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        with dest.open("wb") as stream:
+            pickle.dump(dict(root=str(cache.root), splits=tuple(cache.records.keys()), fingerprint=fp[0], cache=cache), stream)
+    return dest
+
+
 def load_cache(cfg: dict[str, Any], splits: tuple[str, ...] = SPLITS) -> ProcessedCache:
     """Validate every requested image/label without writing to the source cache."""
     raw_root = cfg.get("data", {}).get("root")
@@ -102,6 +175,32 @@ def load_cache(cfg: dict[str, Any], splits: tuple[str, ...] = SPLITS) -> Process
     root = Path(raw_root).expanduser().resolve()
     if not splits or any(split not in SPLITS for split in splits):
         raise ValueError("Expected train, val, or test splits")
+    class_table = cfg.get("data", {}).get("class_table", "configs/classes.csv")
+    fp_req = _dataset_fingerprint(root, class_table, splits)
+    if fp_req is not None and fp_req[1] > 64:
+        memo_key = (str(root), tuple(splits), fp_req[0])
+        if memo_key in _VERIFIED_CACHE_MEMO:
+            return _slice_cache(_VERIFIED_CACHE_MEMO[memo_key], splits)
+        fp_all = _dataset_fingerprint(root, class_table, SPLITS) if tuple(splits) != SPLITS else fp_req
+        if fp_all is not None:
+            all_key = (str(root), SPLITS, fp_all[0])
+            if all_key in _VERIFIED_CACHE_MEMO:
+                return _slice_cache(_VERIFIED_CACHE_MEMO[all_key], splits)
+        env_cache = os.environ.get("YOLO_VERIFIED_DATASET_CACHE", "").strip()
+        if env_cache and Path(env_cache).is_file():
+            try:
+                with Path(env_cache).open("rb") as stream:
+                    saved = pickle.load(stream)
+                if saved.get("root") == str(root):
+                    saved_splits = tuple(saved.get("splits", ()))
+                    if saved_splits == tuple(splits) and saved.get("fingerprint") == fp_req[0]:
+                        _VERIFIED_CACHE_MEMO[memo_key] = saved["cache"]
+                        return _slice_cache(saved["cache"], splits)
+                    if fp_all is not None and saved_splits == SPLITS and saved.get("fingerprint") == fp_all[0]:
+                        _VERIFIED_CACHE_MEMO[(str(root), SPLITS, fp_all[0])] = saved["cache"]
+                        return _slice_cache(saved["cache"], splits)
+            except Exception:
+                pass
     data = load_yaml(root / "data.yaml")
     meta = json.loads((root / "meta.json").read_text(encoding="utf-8-sig"))
     if not isinstance(meta, dict):
@@ -161,7 +260,10 @@ def load_cache(cfg: dict[str, Any], splits: tuple[str, ...] = SPLITS) -> Process
     identity = dict(root=str(root), names=names, class_map_sha256=content_hash(names),
                     data_yaml_sha256=file_hash(root / "data.yaml"), meta_sha256=file_hash(root / "meta.json"),
                     splits=identities, byte_hash_check="does not establish scene isolation")
-    return ProcessedCache(root, names, records, identity)
+    result = ProcessedCache(root, names, records, identity)
+    if fp_req is not None and fp_req[1] > 64:
+        _VERIFIED_CACHE_MEMO[(str(root), tuple(splits), fp_req[0])] = result
+    return result
 
 
 def stage_training_cache(cache: ProcessedCache, staging: str | Path) -> Path:

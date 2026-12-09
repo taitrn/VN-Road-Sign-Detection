@@ -8,7 +8,8 @@ import threading
 import time
 
 DEFAULTS = dict(distributed_eval=True, single_pass_validation=False, grouped_nms=True,
-                ram_cache_mb=0, profile=False)
+                ram_cache_mb=0, profile=False, cudnn_benchmark=False,
+                parity_once_per_variant=False, skip_native_checkpoints=False)
 
 
 def settings(cfg):

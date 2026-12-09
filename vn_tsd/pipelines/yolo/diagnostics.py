@@ -9,6 +9,8 @@ import json
 import math
 import os
 import platform
+import re
+import subprocess
 import sys
 import traceback
 import zipfile
@@ -112,14 +114,123 @@ def write_failure(run, rank):
 
 DEFAULT_MAX_LOG_BYTES = 50 * 1024 * 1024
 
+_EPOCH_RE = re.compile(
+    r"\[(?P<stage>\w+)\]\s+Epoch\s+(?P<ep>\d+)\s*/\s*(?P<tot>\d+)"
+    r"\s*\|\s*train_loss:\s*(?P<tl>[0-9.]+)\s*\|\s*val_loss:\s*(?P<vl>[0-9.]+)"
+    r"\s*\|\s*mAP50-95:\s*(?P<map>N/A|[0-9.]+)\s*\|\s*mAP50:\s*(?P<map50>N/A|[0-9.]+)"
+)
+_CKPT_RE = re.compile(
+    r"\[Checkpoint progress\]\s+best_epoch=(?P<best>\S+)\s+best_val_mAP50-95=(?P<bval>[0-9.]+)"
+    r"\s+patience=(?P<pat>\S+)\s+elapsed=(?P<el>\S+)\s+ETA[^=]*=(?P<eta>\S+)"
+)
 
-def run_logged(command, log_path, *, clean_stdout=None, max_log_bytes=DEFAULT_MAX_LOG_BYTES, **kwargs):
+
+class ConciseTrainingFilter:
+    """Collapse multi-line per-epoch subprocess noise into 1 crisp line per epoch on notebook UI."""
+
+    def __init__(self, target):
+        self.target = target
+        self.sanitizer = StreamSanitizer(self._Sink(self))
+        self._buf = ""
+        self._pending_epoch: str | None = None
+
+    class _Sink:
+        def __init__(self, owner):
+            self.owner = owner
+
+        def write(self, text: str):
+            self.owner._accept(text)
+            return len(text)
+
+        def flush(self):
+            pass
+
+    def write(self, text: str):
+        self.sanitizer.write(text)
+        return len(text)
+
+    def flush(self):
+        self.target.flush()
+
+    def finish(self):
+        self.sanitizer.finish()
+        if self._buf:
+            self._handle_line(self._buf)
+            self._buf = ""
+        if self._pending_epoch is not None:
+            self._emit(self._pending_epoch)
+            self._pending_epoch = None
+        self.target.flush()
+
+    def _emit(self, line: str) -> None:
+        self.target.write(line + "\n")
+        self.target.flush()
+
+    def _accept(self, text: str) -> None:
+        self._buf += text
+        while "\n" in self._buf:
+            line, self._buf = self._buf.split("\n", 1)
+            self._handle_line(line.rstrip("\r"))
+
+    def _handle_line(self, line: str) -> None:
+        stripped = line.strip()
+        if not stripped:
+            return
+        m_ep = _EPOCH_RE.search(stripped)
+        if m_ep:
+            if self._pending_epoch is not None:
+                self._emit(self._pending_epoch)
+            star = " ★" if "[BEST VAL" in stripped else ""
+            ep = int(m_ep.group("ep"))
+            tot = int(m_ep.group("tot"))
+            tl = float(m_ep.group("tl"))
+            vl = float(m_ep.group("vl"))
+            self._pending_epoch = (
+                f"  [ep {ep:02d}/{tot:02d}] loss {tl:.3f}/{vl:.3f} | "
+                f"val mAP50-95={m_ep.group('map')} (mAP50={m_ep.group('map50')}){star}"
+            )
+            return
+        m_ck = _CKPT_RE.search(stripped)
+        if m_ck and self._pending_epoch is not None:
+            combined = (
+                f"{self._pending_epoch} | best_ep={m_ck.group('best')} "
+                f"({float(m_ck.group('bval')):.4f}) | pat {m_ck.group('pat')} | ETA {m_ck.group('eta')}"
+            )
+            self._pending_epoch = None
+            self._emit(combined)
+            return
+        if self._pending_epoch is not None:
+            self._emit(self._pending_epoch)
+            self._pending_epoch = None
+        if "View run at " in stripped:
+            url = stripped.split("View run at ", 1)[1].strip()
+            self._emit(f"  [W&B] {url}")
+        elif stripped.startswith(("[train] early stopping", "[Disk guard]")):
+            self._emit(f"  {stripped}")
+        elif any(err in stripped for err in ("Traceback (most recent call last)", "RuntimeError:", "ValueError:", "FloatingPointError:")):
+            self._emit(f"  {stripped}")
+
+
+def _tail_lines(path: Path, count: int = 45) -> str:
+    if not path.is_file():
+        return ""
+    try:
+        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+        return "\n".join(lines[-count:])
+    except OSError:
+        return ""
+
+
+def run_logged(command, log_path, *, clean_stdout=None, concise=False, max_log_bytes=DEFAULT_MAX_LOG_BYTES, **kwargs):
     """Keep notebook streaming clean while teeing raw CR frames to disk with a size guard."""
     path = Path(log_path)
     path.parent.mkdir(parents=True, exist_ok=True)
     notebook = sys.stdout
     use_clean = bool(clean_stdout) if clean_stdout is not None else is_notebook(notebook)
-    console_out = StreamSanitizer(notebook) if use_clean else notebook
+    if concise:
+        console_out = ConciseTrainingFilter(notebook)
+    else:
+        console_out = StreamSanitizer(notebook) if use_clean else notebook
     cap = int(max_log_bytes) if max_log_bytes is not None else 0
     backup_path = path.with_name(path.name + ".1")
     state = {"log": path.open("w", encoding="utf-8", newline=""), "written": 0, "warned": False}
@@ -163,14 +274,22 @@ def run_logged(command, log_path, *, clean_stdout=None, max_log_bytes=DEFAULT_MA
             state["log"].flush()
             console_out.flush()
 
+    failed_exc: subprocess.CalledProcessError | None = None
     try:
         return run_streamed(command, stream=Tee(), sanitize=False, **kwargs)
+    except subprocess.CalledProcessError as exc:
+        failed_exc = exc
+        raise
     finally:
         try:
-            if isinstance(console_out, StreamSanitizer):
+            if isinstance(console_out, (StreamSanitizer, ConciseTrainingFilter)):
                 console_out.finish()
         finally:
             state["log"].close()
+            if concise and failed_exc is not None:
+                tail = _tail_lines(path)
+                if tail:
+                    message(f"[Failure log tail from {path.name}]\n{tail}")
 
 
 def diagnostic_zip(destination, runs, reports=()):

@@ -22,8 +22,13 @@ def tracking_settings(cfg):
     return settings
 
 
-def tracking_preflight(cfg, *, timeout=15):
-    """Authenticate a read-only viewer query; never create a connectivity-test run."""
+def _has_explicit_entity(cfg) -> bool:
+    runtime = cfg.get("runtime_cfg") or {}
+    return bool(runtime.get("wandb_entity") or os.environ.get("WANDB_ENTITY", "").strip())
+
+
+def tracking_preflight(cfg, *, timeout=15, resolve_entity=False):
+    """Authenticate a viewer query and optionally fall back to the API key's writable default entity."""
     if os.environ.get("WANDB_MODE", "online") != "online":
         raise ValueError("Required W&B tracking cannot use offline/disabled mode")
     settings = tracking_settings(cfg)
@@ -33,11 +38,39 @@ def tracking_preflight(cfg, *, timeout=15):
     import wandb
     try:
         api = wandb.Api(overrides=settings, api_key=key, timeout=timeout)
-        if not api.viewer:
+        viewer = api.viewer
+        if not viewer:
             raise RuntimeError("No authenticated viewer")
     except Exception as error:
         raise RuntimeError(f"W&B authentication/connectivity failed ({type(error).__name__}); "
                            "check the configured endpoint, network access, API key, and team permissions") from None
+    default_entity = getattr(api, "default_entity", None) or (
+        viewer.get("entity") if isinstance(viewer, dict) else getattr(viewer, "entity", None)
+    )
+    if (
+        resolve_entity
+        and not _has_explicit_entity(cfg)
+        and isinstance(default_entity, str)
+        and default_entity.strip()
+        and default_entity.strip() != settings["entity"]
+    ):
+        writable = False
+        create_fn = getattr(api, "create_project", None)
+        if callable(create_fn):
+            try:
+                create_fn(settings["project"], entity=settings["entity"])
+                writable = True
+            except Exception:
+                writable = False
+        else:
+            try:
+                projects = list(api.projects(entity=settings["entity"]))
+                writable = any(getattr(p, "name", None) == settings["project"] for p in projects)
+            except Exception:
+                writable = False
+        if not writable:
+            settings["fallback_from_entity"] = settings["entity"]
+            settings["entity"] = default_entity.strip()
     return settings
 
 
@@ -49,7 +82,10 @@ class Tracking:
     def start(self):
         if not self.main or not self.cfg["train"]["require_wandb"]:
             return
-        settings = tracking_preflight(self.cfg)
+        try:
+            settings = tracking_preflight(self.cfg, resolve_entity=not _has_explicit_entity(self.cfg))
+        except TypeError:
+            settings = tracking_preflight(self.cfg)
         import wandb
         if wandb.run is not None:
             raise RuntimeError("Finish the existing W&B run before starting an experiment")

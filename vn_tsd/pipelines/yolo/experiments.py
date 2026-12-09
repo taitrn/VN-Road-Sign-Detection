@@ -133,10 +133,22 @@ def _launch_item(item, cohort, root, *, recover):
         message(f"Launching: {experiment} seed={cfg['seed']} {run}")
         console = run.parent / "_logs" / f"{run.name}.log"
         try:
-            run_logged(command, console, check=True, label=f"Train {experiment} seed={cfg['seed']}")
+            run_logged(command, console, check=True, concise=True, label=f"Train {experiment} seed={cfg['seed']}")
             verified = inspect_run(run)
             if verified["state"] != "completed":
                 raise RuntimeError(f"Training command exited without verified completion: {verified}")
+            m = verified.get("metrics") or {}
+            v_m = m.get("val") or {}
+            e_m = m.get("extended") or {}
+            t_m = m.get("test") or {}
+            te_m = m.get("test_extended") or {}
+            alpha_m = (m.get("refine_alpha") or {}).get("mean")
+            alpha_part = f" | alpha={alpha_m:.5f}" if isinstance(alpha_m, (int, float)) else ""
+            message(
+                f"  [Result] {experiment} seed={cfg['seed']} | best_ep={m.get('best_epoch')} | "
+                f"val mAP50-95={v_m.get('mAP50-95', 0.0):.4f} (AP_s={e_m.get('AP_small') or 0.0:.4f}) | "
+                f"test mAP50-95={t_m.get('mAP50-95', 0.0):.4f} (AP_s={te_m.get('AP_small') or 0.0:.4f}){alpha_part}"
+            )
         except BaseException:
             try:
                 write_failure(run, "launcher")
@@ -289,6 +301,26 @@ def inspect_run(run):
     return result
 
 
+_DISCOVER_MEMO: dict[tuple[str, tuple[tuple[str, int, int], ...]], dict] = {}
+
+
+def _run_stat_signature(path: Path) -> tuple[tuple[str, int, int], ...] | None:
+    tracked = ("completion.json", "metrics.json", "resolved_config.yaml", "checkpoints/checkpoint_best.pt", "run.zip", "run.zip.sha256")
+    sig = []
+    try:
+        for rel in tracked:
+            p = path / rel
+            if not p.is_file():
+                return None
+            st = p.stat()
+            sig.append((rel, st.st_size, st.st_mtime_ns))
+        if (path / "failure.json").exists():
+            return None
+        return tuple(sig)
+    except OSError:
+        return None
+
+
 def discover_runs(root):
     root = Path(root)
     if not root.exists():
@@ -298,10 +330,16 @@ def discover_runs(root):
                   and any((path / name).exists() for name in
                           ("experiment.json", "resolved_config.yaml", "metrics.json", "failure.json"))]
     results = []
-    with Progress("Discover runs", total=len(candidates)) as progress:
-        for index, path in enumerate(candidates, 1):
-            results.append(inspect_run(path))
-            progress.update(index)
+    for path in candidates:
+        sig = _run_stat_signature(path)
+        key = (str(path.resolve()), sig) if sig is not None else None
+        if key is not None and key in _DISCOVER_MEMO:
+            results.append(copy.deepcopy(_DISCOVER_MEMO[key]))
+            continue
+        inspected = inspect_run(path)
+        if key is not None and inspected.get("state") == "completed":
+            _DISCOVER_MEMO[key] = copy.deepcopy(inspected)
+        results.append(inspected)
     return results
 
 
@@ -314,7 +352,12 @@ def complete_run(pipeline, trained, cache, tracking=None, *, device=None):
     checkpoint = run / "checkpoints/checkpoint_best.pt"
     if file_hash(checkpoint) != trained["checkpoint_sha256"] or content_hash(cfg) != trained["config_sha256"]:
         raise ValueError("Training completion no longer matches the checkpoint/configuration")
-    result = pipeline.evaluate("val", data_root=cache.root, device=device)
+    use_cache_kw = True
+    try:
+        result = pipeline.evaluate("val", data_root=cache.root, device=device, cache=cache)
+    except TypeError:
+        use_cache_kw = False
+        result = pipeline.evaluate("val", data_root=cache.root, device=device)
     metrics = dict(status="finalizing", pipeline="yolo26m", primary_metric="mAP50-95",
                    best_epoch=trained["best_epoch"], val=result["metrics"], extended=result["extended"],
                    lowest_ap_classes=result.get("lowest_ap_classes", []),
@@ -336,7 +379,10 @@ def complete_run(pipeline, trained, cache, tracking=None, *, device=None):
     if cfg["eval"]["auto_eval_test"]:
         metrics["test_status"] = "running"
         save_json(metrics, run / "metrics.json")
-        tested = pipeline.evaluate("test", data_root=cache.root, device=device)
+        if use_cache_kw:
+            tested = pipeline.evaluate("test", data_root=cache.root, device=device, cache=cache)
+        else:
+            tested = pipeline.evaluate("test", data_root=cache.root, device=device)
         metrics.update(test_status="completed", test=tested["metrics"], test_extended=tested["extended"],
                        test_lowest_ap_classes=tested.get("lowest_ap_classes", []))
         if tracking is not None:

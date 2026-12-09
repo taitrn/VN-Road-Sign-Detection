@@ -26,16 +26,18 @@ def configuration():
     context = {}
     cell = next(c for c in notebook()["cells"] if c["cell_type"] == "code")
     exec("".join(cell["source"]), context)
+    context["SETTINGS"] = kaggle.normalize_kaggle_settings(context["SETTINGS"])
     return context
 
 
 def test_notebook_section_order_and_install_before_third_party_imports():
     cells = notebook()["cells"]
     headings = ["".join(c["source"]) for c in cells if c["cell_type"] == "markdown"]
-    assert len(headings) == 15
+    assert len(headings) == 6
     for index, text in enumerate(headings):
         assert f"## {index} —" in text
     code_cells = ["".join(c["source"]) for c in cells if c["cell_type"] == "code"]
+    assert len(code_cells) == 6
     installation = next(i for i, source in enumerate(code_cells) if "INSTALLATION = install_dependencies" in source)
     for source in code_cells[:installation+1]:
         for node in ast.walk(ast.parse(source)):
@@ -53,6 +55,7 @@ def test_notebook_section_order_and_install_before_third_party_imports():
     assert settings["data_root"].as_posix() == "/kaggle/input/datasets/monoz259/dl-processed/processed"
     assert settings["pretrained"].as_posix() == "/kaggle/working/yolo26m.pt"
     assert settings["export_root"].as_posix() == "/kaggle/working/SUBMIT_DL"
+    assert settings["pretrained_sha256"] == kaggle.OFFICIAL_YOLO26M_SHA256
     for source in code_cells:
         assert not any(isinstance(node, ast.Assign) and any(isinstance(target, ast.Name) and target.id == "WANDB_API_KEY" for target in node.targets)
                        for node in ast.walk(ast.parse(source)))
@@ -110,10 +113,10 @@ def test_fresh_source_cell_repeated_execution_does_not_pull_or_overwrite(tmp_pat
         calls.append(command)
         if command[1] == "clone":
             (repo / ".git").mkdir(parents=True)
-        return SimpleNamespace(poll=lambda: 0, wait=lambda: 0)
-    monkeypatch.setattr(subprocess, "Popen", run)
-    monkeypatch.setattr(subprocess, "check_output", lambda command, **kw: context["REPOSITORY_URL"] if "remote" in command else "")
-    monkeypatch.setattr(yolo_source, "checkout_source", lambda *a, **kw: dict(commit="a" * 40, dirty=False))
+        return SimpleNamespace(returncode=0, stdout="", stderr="")
+    monkeypatch.setattr(subprocess, "run", run)
+    monkeypatch.setattr(yolo_source, "checkout_source", lambda *a, **kw: dict(commit="a" * 40, dirty=False, branch="yolo"))
+    monkeypatch.setattr(yolo_source, "install_dependencies", lambda *a, **kw: dict(status="completed"))
     source = "".join([c for c in notebook()["cells"] if c["cell_type"] == "code"][1]["source"])
     exec(source, context)
     (repo / "user-marker").write_bytes(b"preserve")
@@ -136,11 +139,10 @@ def test_run_all_fresh_session_uses_every_supporting_cell(tmp_path, monkeypatch)
         assert command[0] == "git", "Fresh preflight setup must not launch a training command"
         if command[1] == "clone":
             (repo / ".git").mkdir(parents=True)
-        return SimpleNamespace(poll=lambda: 0, wait=lambda: 0)
-    monkeypatch.setattr(subprocess, "Popen", run)
-    monkeypatch.setattr(subprocess, "check_output", lambda command, **kw: context["REPOSITORY_URL"] if "remote" in command else "")
-    monkeypatch.setattr(yolo_source, "checkout_source", lambda *a, **kw: dict(commit="fixture", dirty=False))
-    def install(repo):
+        return SimpleNamespace(returncode=0, stdout="", stderr="")
+    monkeypatch.setattr(subprocess, "run", run)
+    monkeypatch.setattr(yolo_source, "checkout_source", lambda *a, **kw: dict(commit="fixture", dirty=False, branch="yolo"))
+    def install(repo, **kwargs):
         calls.append("install")
         return dict(status="completed")
     monkeypatch.setattr(yolo_source, "install_dependencies", install)
@@ -152,7 +154,7 @@ def test_run_all_fresh_session_uses_every_supporting_cell(tmp_path, monkeypatch)
     class Workflow:
         inventory = []
         def __init__(self, settings, source, environment):
-            assert settings["mode"] == "preflight" and settings["repo"] == repo
+            assert settings["mode"] == "preflight" and Path(settings["repo"]) == repo
         def optional(self, name, function):
             return function()
     names = ("dataset", "pretrained", "tracking", "planning", "preflight", "execute", "management", "analyze", "benchmark", "export", "final_status")
@@ -202,10 +204,10 @@ def workflow(cache_cfg, tmp_path):
 
 
 @pytest.mark.parametrize("mode,expected_experiments,expected_seeds", [
-    ("preflight", list(kaggle.EXPERIMENTS), [42, 7, 21]),
+    ("preflight", list(kaggle.EXPERIMENTS), [42, 7, 21, 123, 2026]),
     ("single", ["yolo_refine_on"], [42]),
     ("smoke", ["yolo_refine_on"], [42]),
-    ("factorial", list(kaggle.EXPERIMENTS), [42, 7, 21]),
+    ("factorial", list(kaggle.EXPERIMENTS), [42, 7, 21, 123, 2026]),
     ("final_seeds", ["yolo_refine_on"], [42, 7, 21, 123, 2026]),
 ])
 def test_mode_planning_and_runtime_overrides(workflow, monkeypatch, mode, expected_experiments, expected_seeds):
@@ -505,3 +507,50 @@ def test_diagnostic_settings_are_available_in_first_cell():
     assert settings['smoke_precision'] in ('fp32','amp')
     assert settings['smoke_precisions'] == ['fp32','amp']
     assert settings['smoke_variants'] == ['baseline','refine']
+
+
+def test_wandb_entity_auto_fallback_and_concise_training_filter(workflow, monkeypatch):
+    import io
+    import types
+    from vn_tsd.pipelines.yolo import tracking
+    from vn_tsd.pipelines.yolo.diagnostics import ConciseTrainingFilter
+
+    class FakeApi:
+        def __init__(self, **kwargs):
+            self.viewer = {"entity": "personal-user-entity"}
+            self.default_entity = "personal-user-entity"
+
+        def create_project(self, project, entity=None):
+            if entity == "HCMUT_DL":
+                raise PermissionError("API key cannot write to HCMUT_DL")
+
+    fake_wandb = types.ModuleType("wandb")
+    fake_wandb.Api = FakeApi
+    monkeypatch.setitem(sys.modules, "wandb", fake_wandb)
+    monkeypatch.setenv("WANDB_API_KEY", "fixture-key")
+    monkeypatch.delenv("WANDB_ENTITY", raising=False)
+    workflow.settings["check_wandb"] = True
+    workflow.settings["runtime_overrides"].pop("wandb_entity", None)
+    workflow.base_cfg["runtime_cfg"].pop("wandb_entity", None)
+
+    res = workflow.tracking()
+    assert res["settings"]["entity"] == "personal-user-entity"
+    assert res["settings"]["fallback_from_entity"] == "HCMUT_DL"
+    assert workflow.settings["runtime_overrides"]["wandb_entity"] == "personal-user-entity"
+    assert workflow.base_cfg["runtime_cfg"]["wandb_entity"] == "personal-user-entity"
+
+    sink = io.StringIO()
+    filt = ConciseTrainingFilter(sink)
+    filt.write("1/50 2.77G 1.186 8.667: 100% 333/333\n")
+    filt.write("wandb: View run at https://app.forge.coreweave.com/u/BTL/runs/abc123\n")
+    filt.write("[Native validation] START | elapsed 0.0s\n")
+    filt.write("[train] Epoch  1/50 | train_loss: 1.5000 | val_loss: 2.2500 | mAP50-95: 0.3123 | mAP50: 0.4567 | mAP75: 0.2000 | AR100: 0.4000 | lr: 1.00e-04 -> [BEST VAL mAP50-95: 0.3123]\n")
+    filt.write("[Checkpoint progress] best_epoch=1 best_val_mAP50-95=0.312300 patience=0/10 elapsed=1m10s ETA to configured 50 epochs at observed rate=57m10s (early stopping may finish sooner)\n")
+    filt.write("[Profile rank=0] epoch=1 wall=75.0s stages={'train_batch': 60.0}\n")
+    filt.finish()
+
+    rendered = sink.getvalue().strip().splitlines()
+    assert len(rendered) == 2
+    assert "[W&B] https://app.forge.coreweave.com/u/BTL/runs/abc123" in rendered[0]
+    assert "[ep 01/50]" in rendered[1] and "★" in rendered[1] and "pat 0/10" in rendered[1]
+    assert "Profile" not in sink.getvalue() and "Native validation" not in sink.getvalue()

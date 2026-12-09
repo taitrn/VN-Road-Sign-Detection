@@ -14,6 +14,7 @@ from vn_tsd.pipelines.yolo.progress import Progress, reported
 PUBLISHER_REPOSITORY = "ultralytics/assets"
 PUBLISHER_RELEASE = "v8.4.0"
 PUBLISHER_FILENAME = "yolo26m.pt"
+OFFICIAL_YOLO26M_SHA256 = "401cea9ab23ad19246ff7744859816bc599f350e93c9dd30367b6f0a0745d0b7"
 
 
 @reported("Verify pretrained checkpoint")

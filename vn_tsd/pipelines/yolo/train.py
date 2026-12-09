@@ -32,6 +32,9 @@ def training_arguments(cfg, data_yaml, run_dir, world):
         fliplr = 0.5
     default_hsv_h = 0.015 if flags["color_jitter"] else 0.0
     hsv_h = float(online.get("hsv_h", default_hsv_h)) if flags["enabled"] else 0.0
+    from vn_tsd.pipelines.yolo.performance import settings as perf_settings
+    perf = perf_settings(cfg)
+    deterministic = not (perf.get("cudnn_benchmark", False) and device != "cpu")
     return dict(model="yolo26m.yaml", data=str(data_yaml), project=str(run_dir), name="native",
                 exist_ok=True, device=device, workers=runtime.get("num_workers", 0),
                 imgsz=640, batch=train["batch_size"], epochs=train["epochs"],
@@ -40,7 +43,7 @@ def training_arguments(cfg, data_yaml, run_dir, world):
                 warmup_epochs=train["warmup_epochs"], warmup_bias_lr=0.0, cos_lr=train["cos_lr"],
                 nbs=train["batch_size"], amp=train["amp"] and device != "cpu", freeze=0, cls_pw=0.0,
                 pretrained=cfg["model"]["pretrained"],
-                seed=cfg["seed"], deterministic=True, resume=False, val=True, save=True,
+                seed=cfg["seed"], deterministic=deterministic, resume=False, val=True, save=True,
                 save_period=-1,
                 plots=False, save_json=False, cache=False, rect=False, multi_scale=False,
                 mosaic=1.0 if flags["mosaic"] else 0.0, mixup=0.1 if flags["mixup"] else 0.0,
@@ -150,6 +153,18 @@ class YOLOPipeline(BasePipeline):
                 save_json(cache.identity, self.run_dir / "dataset_identity.json")
                 save_json(provenance(self.cfg), self.run_dir / "provenance.json")
                 save_json(collect_run_meta(self.cfg), self.run_dir / "run_meta.json")
+                shared_yaml = os.environ.get("YOLO_SHARED_STAGED_DATA_YAML", "").strip()
+                if shared_yaml and Path(shared_yaml).is_file():
+                    ident_file = Path(shared_yaml).parent / "staged_identity.json"
+                    if ident_file.is_file():
+                        try:
+                            staged_id = json.loads(ident_file.read_text(encoding="utf-8"))
+                            expected_splits = {s: d["sha256"] for s, d in cache.identity["splits"].items()}
+                            if (staged_id.get("class_map_sha256") == cache.identity["class_map_sha256"]
+                                    and staged_id.get("split_hashes") == expected_splits):
+                                return str(Path(shared_yaml).resolve())
+                        except Exception:
+                            pass
                 return str(stage_training_cache(cache, self.run_dir / ".dataset"))
             with Progress("Stage training cache", enabled=context.main):
                 data_yaml = context.main_call(stage)
@@ -231,13 +246,16 @@ class YOLOPipeline(BasePipeline):
                 monitor = getattr(trainer, "gpu_monitor", None)
                 if monitor is not None:
                     monitor.stop()
+                if context.main and success and (self.run_dir / ".dataset").is_dir():
+                    import shutil
+                    shutil.rmtree(self.run_dir / ".dataset", ignore_errors=True)
                 if context.main:
                     tracking.finish(success)
             finally:
                 context.close()
 
     @reported("Evaluate selected checkpoint")
-    def evaluate(self, split="test", *, data_root=None, device=None) -> dict[str, Any]:
+    def evaluate(self, split="test", *, data_root=None, device=None, cache=None, loaded=None) -> dict[str, Any]:
         from vn_tsd.pipelines.yolo.model import load_checkpoint
         from vn_tsd.pipelines.yolo.coco_eval import evaluate_model
         from vn_tsd.pipelines.yolo.protocol import verify_test_lock
@@ -245,13 +263,25 @@ class YOLOPipeline(BasePipeline):
             raise ValueError("Evaluation split must be val or test")
         checkpoint = Path(self.run_dir) / "checkpoints/checkpoint_best.pt"
         selected_device = device or self.cfg.get("runtime_cfg", {}).get("device", "cpu")
-        with Progress(f"Load checkpoint for {split}"):
-            model, metadata = load_checkpoint(checkpoint, selected_device)
+        if loaded is not None:
+            model, metadata, ckpt_sha256 = loaded
+        else:
+            ckpt_sha256 = file_hash(checkpoint)
+            memo = getattr(self, "_eval_loaded_cache", None)
+            if memo is not None and memo[0] == ckpt_sha256 and memo[1] == str(selected_device):
+                model, metadata = memo[2], memo[3]
+            else:
+                with Progress(f"Load checkpoint for {split}"):
+                    model, metadata = load_checkpoint(checkpoint, selected_device)
+                self._eval_loaded_cache = (ckpt_sha256, str(selected_device), model, metadata)
         cfg = copy.deepcopy(metadata["resolved_config"])
         if data_root is not None:
             cfg["data"]["root"] = str(data_root)
-        with Progress(f"Validate {split} dataset"):
-            cache = load_cache(cfg, splits=(split,))
+        if cache is None or split not in cache.records or (
+            data_root is not None and Path(data_root).expanduser().resolve() != cache.root
+        ):
+            with Progress(f"Validate {split} dataset"):
+                cache = load_cache(cfg, splits=(split,))
         saved_identity = metadata["dataset"]
         if (cache.identity["class_map_sha256"] != saved_identity["class_map_sha256"]
                 or cache.identity["splits"][split]["sha256"] != saved_identity["splits"][split]["sha256"]):
@@ -260,9 +290,9 @@ class YOLOPipeline(BasePipeline):
             protocol = Path(self.run_dir) / "protocol.json"
             if protocol.exists():
                 verify_test_lock(protocol, metadata["config_sha256"],
-                                 saved_identity["splits"]["test"]["sha256"], file_hash(checkpoint))
+                                 saved_identity["splits"]["test"]["sha256"], ckpt_sha256)
         measured = evaluate_model(model, cache, split, cfg)
-        measured["checkpoint_sha256"] = file_hash(checkpoint)
+        measured["checkpoint_sha256"] = ckpt_sha256
         predictions = measured.pop("predictions")
         save_json(predictions, Path(self.run_dir) / f"predictions_{split}.json")
         save_json(measured, Path(self.run_dir) / f"metrics_{split}.json")

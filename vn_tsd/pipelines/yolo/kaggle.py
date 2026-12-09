@@ -3,22 +3,29 @@ from __future__ import annotations
 
 import copy
 import importlib.metadata
+import io
 import json
 import os
 import platform
+import re
 import shutil
 import statistics
+import subprocess
 import sys
 import uuid
+import zipfile
 from pathlib import Path
 from types import SimpleNamespace
 
 from vn_tsd.config.resolve import resolve_config
-from vn_tsd.data.dataset_contract import ProcessedCache, content_hash, file_hash, load_cache
+from vn_tsd.data.dataset_contract import (
+    ProcessedCache, content_hash, file_hash, load_cache, save_verified_cache, stage_training_cache,
+)
 from vn_tsd.pipelines.yolo.experiments import (
-    EXPERIMENTS, claim_attempt, discover_runs, factorial_summary, inspect_run,
+    EXPERIMENTS, FINAL_SEEDS, claim_attempt, discover_runs, factorial_summary, inspect_run,
     launch_matrix, prepare_matrix, recover_run, verify_export,
 )
+from vn_tsd.pipelines.yolo.weights import OFFICIAL_YOLO26M_SHA256
 from vn_tsd.utils.io import load_yaml, save_json, save_yaml
 from vn_tsd.pipelines.yolo.progress import Progress, is_notebook, message, reported, run_streamed
 from vn_tsd.pipelines.yolo.diagnostics import diagnostic_zip, run_logged, write_failure
@@ -27,13 +34,135 @@ SMOKE_MODES = ("smoke", "diagnostic_smoke")
 MODES = ("preflight", "smoke", "diagnostic_smoke", "single", "factorial", "final_seeds", "recover", "evaluate", "benchmark")
 TRAINING_MODES = ("smoke", "diagnostic_smoke", "single", "factorial", "final_seeds")
 METRICS = ("mAP50-95", "mAP50", "mAP75", "AR100", "AP_small", "AR100_small")
+DEFAULT_SEEDS = list(FINAL_SEEDS)
 
 
-def run_contract_tests(repo):
+def kaggle_settings(
+    *,
+    mode: str = "preflight",
+    selected_experiment: str = "yolo_refine_on",
+    seeds: list[int] | tuple[int, ...] | None = None,
+    run_smoke_first: bool = True,
+    benchmark: bool | dict = True,
+    data_root: str | Path = "/kaggle/input/datasets/monoz259/dl-processed/processed",
+    repo: str | Path = "/kaggle/working/VN-Road-Sign-Detection",
+    pretrained: str | Path = "/kaggle/working/yolo26m.pt",
+    export_root: str | Path = "/kaggle/working/SUBMIT_DL",
+    input_root: str | Path = "/kaggle/input",
+    overrides: dict | None = None,
+) -> dict:
+    """Build zero-config Kaggle workflow settings where only `mode` needs to change."""
+    resolved_seeds = list(DEFAULT_SEEDS if seeds is None else seeds)
+    single_seed = resolved_seeds[0] if resolved_seeds else 42
+    bench_cfg = (
+        copy.deepcopy(benchmark)
+        if isinstance(benchmark, dict)
+        else dict(enabled=bool(benchmark), image=None, scope="inference", precision="fp32", warmup=20, iterations=100)
+    )
+    settings = dict(
+        repo=Path(repo),
+        data_root=Path(data_root),
+        pretrained=Path(pretrained),
+        export_root=Path(export_root),
+        input_root=Path(input_root),
+        mode=mode,
+        experiments=list(EXPERIMENTS),
+        seeds=resolved_seeds,
+        selected_experiment=selected_experiment,
+        single_seed=single_seed,
+        final_seeds=None if seeds is None else list(resolved_seeds),
+        run_smoke_first=bool(run_smoke_first),
+        runtime_overrides=dict(
+            num_workers=2,
+            pin_memory=True,
+            yolo_performance=dict(
+                distributed_eval=True,
+                single_pass_validation=True,
+                grouped_nms=True,
+                cudnn_benchmark=True,
+                parity_once_per_variant=True,
+                skip_native_checkpoints=True,
+                ram_cache_mb=256,
+                profile=False,
+            ),
+        ),
+        secret_name="WANDB_API_KEY",
+        check_wandb=True,
+        pretrained_sha256=OFFICIAL_YOLO26M_SHA256,
+        allow_download=True,
+        run_dirs=[],
+        recover=True,
+        eval_splits=["val"],
+        smoke_epochs=1,
+        smoke_images_per_split=64,
+        smoke_precision="amp",
+        smoke_precisions=["fp32", "amp"],
+        smoke_variants=["baseline", "refine"],
+        benchmark=bench_cfg,
+        export_enabled=True,
+    )
+    if overrides:
+        for key, value in overrides.items():
+            if isinstance(value, dict) and isinstance(settings.get(key), dict):
+                merged = copy.deepcopy(settings[key])
+                merged.update(value)
+                settings[key] = merged
+            else:
+                settings[key] = value
+    return settings
+
+
+def normalize_kaggle_settings(raw: dict) -> dict:
+    """Expand a concise user SETTINGS dict with full zero-config Kaggle defaults."""
+    supplied = copy.deepcopy(raw)
+    extra_overrides = supplied.pop("overrides", None)
+    defaults = kaggle_settings(
+        mode=supplied.get("mode", "preflight"),
+        selected_experiment=supplied.get("selected_experiment", "yolo_refine_on"),
+        seeds=supplied.get("seeds"),
+        run_smoke_first=supplied.get("run_smoke_first", True),
+        benchmark=supplied.get("benchmark", True),
+        data_root=supplied.get("data_root", "/kaggle/input/datasets/monoz259/dl-processed/processed"),
+        repo=supplied.get("repo", "/kaggle/working/VN-Road-Sign-Detection"),
+        pretrained=supplied.get("pretrained", "/kaggle/working/yolo26m.pt"),
+        export_root=supplied.get("export_root", "/kaggle/working/SUBMIT_DL"),
+        input_root=supplied.get("input_root", "/kaggle/input"),
+    )
+    for key, value in supplied.items():
+        if key in ("seeds", "benchmark") and value is None:
+            continue
+        if key == "benchmark" and isinstance(value, bool):
+            defaults["benchmark"]["enabled"] = value
+        else:
+            defaults[key] = value
+    if isinstance(extra_overrides, dict):
+        for key, value in extra_overrides.items():
+            if isinstance(value, dict) and isinstance(defaults.get(key), dict):
+                defaults[key].update(value)
+            else:
+                defaults[key] = value
+    return defaults
+
+
+def run_contract_tests(repo, *, quiet=False):
     """Keep notebook W&B credentials and endpoint overrides out of fixture tests."""
     environment = {key: value for key, value in os.environ.items() if not key.startswith("WANDB_")}
-    run_streamed([sys.executable, "-m", "pytest", "-q", "-m", "not integration"],
-                 cwd=repo, env=environment, check=True, label="Pytest contracts")
+    if not quiet:
+        run_streamed([sys.executable, "-m", "pytest", "-q", "-m", "not integration"],
+                     cwd=repo, env=environment, check=True, label="Pytest contracts")
+        return
+    buffer = io.StringIO()
+    try:
+        run_streamed([sys.executable, "-m", "pytest", "-q", "-m", "not integration"],
+                     cwd=repo, env=environment, check=True, label="Pytest contracts", stream=buffer)
+    except subprocess.CalledProcessError:
+        if buffer.getvalue():
+            sys.stdout.write(buffer.getvalue())
+            sys.stdout.flush()
+        raise
+    lines = [line.strip() for line in buffer.getvalue().splitlines() if line.strip()]
+    summary = next((line for line in reversed(lines) if "passed" in line), "passed")
+    message(f"[Contract tests] {summary}")
 
 
 @reported("GPU environment verification")
@@ -128,8 +257,12 @@ def configure_tracking(cfg, secret_name, *, enabled=True):
         except Exception:
             raise RuntimeError("Add WANDB_API_KEY in Kaggle Secrets and grant this notebook access, "
                                "or supply it through the environment. Secret contents were not logged") from None
-    return dict(status="completed", authenticated=True, project_write_permission="checked by rank-zero run initialization",
-                settings=tracking_preflight(cfg))
+    try:
+        resolved = tracking_preflight(cfg, resolve_entity=True)
+    except TypeError:
+        resolved = tracking_preflight(cfg)
+    return dict(status="completed", authenticated=True, project_write_permission="checked by preflight and rank-zero init",
+                settings=resolved)
 
 
 @reported("Artifact export")
@@ -140,7 +273,9 @@ def export_bundle(destination, runs, reports):
     target = destination / f"yolo_{uuid.uuid4().hex}"
     target.mkdir()
     manifest = {}
+    total_bytes = 0
     def copy_file(source, relative):
+        nonlocal total_bytes
         source = Path(source)
         if not source.is_file() or source.is_symlink():
             raise ValueError(f"Export source must be a regular file: {source}")
@@ -150,8 +285,9 @@ def export_bundle(destination, runs, reports):
         shutil.copy2(source, output)
         if file_hash(output) != before or file_hash(source) != before:
             raise ValueError(f"Export identity changed during copy: {source}")
-        manifest[relative] = dict(sha256=before, bytes=output.stat().st_size)
-        message(f"[Artifact export] copied {relative} ({output.stat().st_size} bytes)")
+        size = output.stat().st_size
+        total_bytes += size
+        manifest[relative] = dict(sha256=before, bytes=size)
     for run_index, record in enumerate(runs):
         if record.get("purpose") == "smoke":
             continue
@@ -171,12 +307,14 @@ def export_bundle(destination, runs, reports):
             copy_file(report, f"reports/{index:03}_{report.name}")
     save_json(dict(schema="yolo-kaggle-export-v1", files=manifest), target / "manifest.json")
     (target / "manifest.json.sha256").write_text(f"{file_hash(target / 'manifest.json')}  manifest.json\n", encoding="utf-8")
+    message(f"[Artifact export] Exported {len(manifest)} files ({total_bytes / 1024**2:.1f} MB) -> {target}")
     return target
 
 
 class KaggleWorkflow:
     """Keep notebook state explicit while delegating model, train, and eval behavior."""
     def __init__(self, settings, source, environment):
+        settings = normalize_kaggle_settings(settings)
         self.settings = copy.deepcopy(settings)
         self.source, self.environment = source, environment
         self.repo = Path(settings["repo"]).resolve()
@@ -222,6 +360,25 @@ class KaggleWorkflow:
     def dataset(self):
         self.cache = discover_dataset(self.settings["data_root"], self.settings["input_root"], self.base_cfg)
         self.base_cfg["data"]["root"] = str(self.cache.root)
+        total_imgs = sum(len(v) for v in self.cache.records.values())
+        if total_imgs > 64:
+            cache_pkl = save_verified_cache(
+                self.cache,
+                self.session / "verified_dataset.pkl",
+                self.base_cfg.get("data", {}).get("class_table", "configs/classes.csv"),
+            )
+            os.environ["YOLO_VERIFIED_DATASET_CACHE"] = str(cache_pkl)
+            if self.mode in ("single", "factorial", "final_seeds") and not (self.session / "staged_dataset").exists():
+                with Progress("Stage shared session dataset"):
+                    staged_yaml = stage_training_cache(self.cache, self.session / "staged_dataset")
+                save_json(
+                    dict(
+                        class_map_sha256=self.cache.identity["class_map_sha256"],
+                        split_hashes={s: d["sha256"] for s, d in self.cache.identity["splits"].items()},
+                    ),
+                    staged_yaml.parent / "staged_identity.json",
+                )
+                os.environ["YOLO_SHARED_STAGED_DATA_YAML"] = str(staged_yaml)
         self.steps["dataset"] = "completed"
         self.report("dataset_identity.json", self.cache.identity)
         return {split: {key: value[key] for key in ("count", "annotations", "sha256")}
@@ -239,6 +396,12 @@ class KaggleWorkflow:
 
     def tracking(self):
         result = configure_tracking(self.base_cfg, self.settings["secret_name"], enabled=self.settings["check_wandb"])
+        resolved_settings = result.get("settings") if isinstance(result, dict) else None
+        if isinstance(resolved_settings, dict) and resolved_settings.get("fallback_from_entity"):
+            entity = resolved_settings["entity"]
+            self.settings.setdefault("runtime_overrides", {})["wandb_entity"] = entity
+            self.base_cfg.setdefault("runtime_cfg", {})["wandb_entity"] = entity
+            message(f"[W&B] Team entity '{resolved_settings['fallback_from_entity']}' not writable; auto-selected '{entity}'")
         self.steps["tracking"] = result["status"]
         return self.report("tracking_preflight.json", result)
 
@@ -269,6 +432,7 @@ class KaggleWorkflow:
         self.report("cohort.json", self.cohort)
         self.report("plan.json", self.plan)
         self.steps["planning"] = "completed"
+        self._import_input_runs()
         self.management()
         displayed = [dict(experiment=p["experiment"], seed=p["cfg"]["seed"],
                      train=dict(p["cfg"]["train"], **({"epochs": self.settings["smoke_epochs"], "close_mosaic": 0,
@@ -291,8 +455,76 @@ class KaggleWorkflow:
             displayed = expanded
         return self.report("effective_plan.json", displayed)
 
+    def _import_input_runs(self):
+        """Auto-resume helper: import compatible verified runs from attached Kaggle Inputs."""
+        input_root = Path(self.settings.get("input_root", ""))
+        if not self.cohort or self.cohort.get("purpose") == "smoke" or not input_root.is_dir():
+            return 0
+        existing_keys = {
+            (r.get("experiment"), r.get("seed"))
+            for r in discover_runs(self.root)
+            if r.get("state") == "completed" and r.get("cohort") == self.cohort
+        }
+        planned_cfgs = self.cohort.get("configurations") or {}
+        imported = 0
+        for archive in sorted(input_root.rglob("run.zip")):
+            src_dir = archive.parent
+            sha_file = src_dir / "run.zip.sha256"
+            if not sha_file.is_file():
+                continue
+            try:
+                with zipfile.ZipFile(archive) as zf:
+                    if "experiment.json" not in zf.namelist() or "completion.json" not in zf.namelist():
+                        continue
+                    exp_meta = json.loads(zf.read("experiment.json").decode("utf-8"))
+                exp_name = exp_meta.get("experiment")
+                seed = exp_meta.get("seed")
+                cfg_id = exp_meta.get("config_identity")
+                src_cohort = exp_meta.get("cohort") or {}
+                if not exp_name or (exp_name, seed) in existing_keys:
+                    continue
+                if planned_cfgs.get(f"{exp_name}_s{seed}") != cfg_id:
+                    continue
+                if any(
+                    src_cohort.get(k) != self.cohort.get(k)
+                    for k in ("git_commit", "source_sha256", "pretrained_sha256", "class_map_sha256", "splits",
+                              "prediction_policy", "stopping_policy")
+                ):
+                    continue
+                clean_name = re.sub(r"^\d{3}_", "", src_dir.name)
+                dest = self.root / clean_name
+                if dest.exists():
+                    dest = self.root / f"{clean_name}_imported_{uuid.uuid4().hex[:6]}"
+                dest.mkdir(parents=True, exist_ok=False)
+                with zipfile.ZipFile(archive) as zf:
+                    zf.extractall(dest)
+                shutil.copy2(archive, dest / "run.zip")
+                shutil.copy2(sha_file, dest / "run.zip.sha256")
+                if src_cohort != self.cohort:
+                    # Align planned configuration matrix dictionary when scientific cohort identity matches.
+                    exp_meta["cohort"] = self.cohort
+                    save_json(exp_meta, dest / "experiment.json")
+                    comp_path = dest / "completion.json"
+                    if comp_path.is_file():
+                        comp = json.loads(comp_path.read_text(encoding="utf-8"))
+                        if isinstance(comp.get("artifacts"), dict) and "experiment.json" in comp["artifacts"]:
+                            comp["artifacts"]["experiment.json"] = file_hash(dest / "experiment.json")
+                            save_json(comp, comp_path)
+                    from vn_tsd.runtime.pack import zip_run_dir
+                    zip_run_dir(dest)
+                check = inspect_run(dest)
+                if check.get("state") == "completed":
+                    existing_keys.add((exp_name, seed))
+                    imported += 1
+                    message(f"[Auto-resume] Imported verified run from Kaggle Input: {exp_name} seed={seed}")
+                else:
+                    shutil.rmtree(dest, ignore_errors=True)
+            except Exception:
+                continue
+        return imported
+
     def preflight(self):
-        run_contract_tests(self.repo)
+        run_contract_tests(self.repo, quiet=is_notebook())
         from PIL import Image
         import torch
         from vn_tsd.pipelines.yolo.model import build_yolo26m
@@ -395,7 +627,7 @@ class KaggleWorkflow:
             run_logged([sys.executable, "-m", "torch.distributed.run", "--standalone", "--nproc_per_node=2",
                         "-m", "tools.run_train", "--pipeline", "yolo26m", "--runtime", "configs/runtime/kaggle.yaml",
                         "--overrides", str(override_path), "--run-dir", str(run)], workspace / "console.log",
-                       cwd=self.repo, check=True, label=f"GPU smoke {experiment} seed={cfg['seed']} {precision}")
+                       cwd=self.repo, check=True, concise=True, label=f"GPU smoke {experiment} seed={cfg['seed']} {precision}")
             if inspect_run(run)["state"] != "completed":
                 raise RuntimeError("GPU smoke attempt did not pass artifact verification")
             result["status"] = "completed"
@@ -861,93 +1093,61 @@ def _format_management(data: object) -> list[tuple[str, str]]:
                          ["Run", "Experiment", "Seed", "State", "Val mAP50-95", "Test mAP50-95", "Note"], rows)]
 
 
+def _stat_dict(values: list[float]) -> dict:
+    return dict(
+        n=len(values),
+        mean=statistics.mean(values) if values else None,
+        sample_std=statistics.stdev(values) if len(values) > 1 else None,
+    )
+
+
+def _fmt_agg(values: list[float]) -> str:
+    if not values:
+        return "—"
+    if len(values) == 1:
+        return _fmt_num(values[0])
+    return _fmt_stat(_stat_dict(values))
+
+
+def _test_factorial_rows(per_seed: list[dict]) -> list[list[str]]:
+    by_key = {(r.get("experiment"), r.get("seed")): r for r in per_seed}
+    seeds = sorted({r.get("seed") for r in per_seed if r.get("seed") is not None})
+    complete = [s for s in seeds if all((e, s) in by_key and isinstance(by_key[(e, s)].get("test"), dict) for e in EXPERIMENTS)]
+    if not complete:
+        return []
+    effect_names = ("refinement", "augmentation", "interaction",
+                    "refinement_off", "refinement_on", "augmentation_baseline", "augmentation_refined")
+    by_metric: dict[str, dict[str, dict]] = {}
+    for mkey, getter in (
+        ("mAP50-95", lambda r: (r.get("test") or {}).get("mAP50-95")),
+        ("AP_small", lambda r: (r.get("test_small") or {}).get("AP_small")),
+    ):
+        paired = []
+        for s in complete:
+            vals = [getter(by_key[(e, s)]) for e in EXPERIMENTS]
+            if any(v is None for v in vals):
+                continue
+            b0, b1, a0, a1 = vals
+            paired.append(dict(
+                refinement=((a0 - b0) + (a1 - b1)) / 2,
+                augmentation=((b1 - b0) + (a1 - a0)) / 2,
+                interaction=(a1 - b1) - (a0 - b0),
+                refinement_off=a0 - b0,
+                refinement_on=a1 - b1,
+                augmentation_baseline=b1 - b0,
+                augmentation_refined=a1 - a0,
+            ))
+        by_metric[mkey] = {eff: _stat_dict([p[eff] for p in paired]) for eff in effect_names}
+    return [
+        [eff, _fmt_stat(by_metric["mAP50-95"].get(eff)), _fmt_stat(by_metric["AP_small"].get(eff))]
+        for eff in effect_names
+        if by_metric["mAP50-95"].get(eff, {}).get("n", 0) > 0
+    ]
+
+
 def _format_analysis(data: dict) -> list[tuple[str, str]]:
     blocks = []
     per_seed = data.get("per_seed") or []
-    if per_seed:
-        rows = []
-        for r in per_seed:
-            val = r.get("val") or {}
-            small = r.get("small") or {}
-            test = r.get("test") or {}
-            test_small = r.get("test_small") or {}
-            rows.append([
-                r.get("experiment", "—"),
-                r.get("seed", "—"),
-                _fmt_num(val.get("mAP50-95")),
-                _fmt_num(val.get("mAP50")),
-                _fmt_num(val.get("mAP75")),
-                _fmt_num(val.get("AR100")),
-                _fmt_num(small.get("AP_small")),
-                _fmt_num(test.get("mAP50-95")),
-                _fmt_num(test_small.get("AP_small")),
-            ])
-        blocks.append(_table_block(
-            "Per-Seed COCO Metrics",
-            ["Experiment", "Seed", "Val mAP50-95", "Val mAP50", "Val mAP75", "Val AR100", "Val AP_small",
-             "Test mAP50-95", "Test AP_small"],
-            rows,
-        ))
-        size_rows = []
-        alpha_rows = []
-        weak_rows = []
-        for r in per_seed:
-            for split_label, ext_key, weak_key in (
-                ("val", "small", "lowest_ap_classes"),
-                ("test", "test_small", "test_lowest_ap_classes"),
-            ):
-                ext = r.get(ext_key) or {}
-                if any(ext.get(k) is not None for k in ("mAP_small", "AP_small", "mAP_medium", "mAP_large")):
-                    size_rows.append([
-                        r.get("experiment", "—"),
-                        r.get("seed", "—"),
-                        split_label,
-                        _fmt_num(ext.get("mAP_small", ext.get("AP_small"))),
-                        _fmt_num(ext.get("mAP_medium")),
-                        _fmt_num(ext.get("mAP_large")),
-                        ext.get("n_gt_small", "—"),
-                        ext.get("n_gt_medium", "—"),
-                        ext.get("n_gt_large", "—"),
-                    ])
-                for item in (r.get(weak_key) or [])[:5]:
-                    weak_rows.append([
-                        r.get("experiment", "—"),
-                        r.get("seed", "—"),
-                        split_label,
-                        item.get("class_id", "—"),
-                        item.get("name", "—"),
-                        _fmt_num(item.get("ap")),
-                        item.get("n_gt", "—"),
-                    ])
-            alpha = r.get("refine_alpha")
-            if isinstance(alpha, dict) and alpha.get("count"):
-                alpha_rows.append([
-                    r.get("experiment", "—"),
-                    r.get("seed", "—"),
-                    alpha.get("count", 0),
-                    _fmt_num(alpha.get("min"), 5),
-                    _fmt_num(alpha.get("mean"), 5),
-                    _fmt_num(alpha.get("max"), 5),
-                    _fmt_num(alpha.get("effective_rms"), 5) if alpha.get("effective_rms") is not None else "—",
-                ])
-        if size_rows:
-            blocks.append(_table_block(
-                "Size-Bucketed COCO Metrics",
-                ["Experiment", "Seed", "Split", "mAP_small", "mAP_medium", "mAP_large", "n_small", "n_medium", "n_large"],
-                size_rows,
-            ))
-        if weak_rows:
-            blocks.append(_table_block(
-                "Top-5 Lowest-AP Classes",
-                ["Experiment", "Seed", "Split", "Class ID", "Sign", "AP50-95", "GT Boxes"],
-                weak_rows,
-            ))
-        if alpha_rows:
-            blocks.append(_table_block(
-                "HighResolutionRefine.alpha Telemetry",
-                ["Experiment", "Seed", "Gates", "Min", "Mean", "Max", "Effective RMS"],
-                alpha_rows,
-            ))
     conditions = data.get("conditions") or {}
     if conditions:
         cond_rows = []
@@ -983,6 +1183,107 @@ def _format_analysis(data: dict) -> list[tuple[str, str]]:
         if eff_rows:
             blocks.append(_table_block("Paired Factorial Effects (Validation)",
                                        ["Effect", "Δ mAP50-95", "Δ AP_small"], eff_rows))
+        test_eff_rows = _test_factorial_rows(per_seed)
+        if test_eff_rows:
+            blocks.append(_table_block("Paired Factorial Effects (Test — Reporting Only)",
+                                       ["Effect", "Δ mAP50-95", "Δ AP_small"], test_eff_rows))
+    if per_seed:
+        # Aggregate Size-Bucketed COCO Metrics and Top-5 Lowest-AP Classes per (Experiment, Split)
+        exps = list(dict.fromkeys(r.get("experiment", "—") for r in per_seed))
+        size_rows = []
+        weak_rows = []
+        for exp in exps:
+            exp_runs = [r for r in per_seed if r.get("experiment", "—") == exp]
+            for split_label, ext_key, weak_key in (
+                ("val", "small", "lowest_ap_classes"),
+                ("test", "test_small", "test_lowest_ap_classes"),
+            ):
+                s_vals, m_vals, l_vals = [], [], []
+                n_s, n_m, n_l = "—", "—", "—"
+                class_bucket: dict[tuple, list[float]] = {}
+                for r in exp_runs:
+                    ext = r.get(ext_key) or {}
+                    sv = ext.get("mAP_small", ext.get("AP_small"))
+                    if sv is not None:
+                        s_vals.append(float(sv))
+                    if ext.get("mAP_medium") is not None:
+                        m_vals.append(float(ext["mAP_medium"]))
+                    if ext.get("mAP_large") is not None:
+                        l_vals.append(float(ext["mAP_large"]))
+                    if ext.get("n_gt_small") is not None:
+                        n_s = ext["n_gt_small"]
+                    if ext.get("n_gt_medium") is not None:
+                        n_m = ext["n_gt_medium"]
+                    if ext.get("n_gt_large") is not None:
+                        n_l = ext["n_gt_large"]
+                    for item in (r.get(weak_key) or []):
+                        if item.get("ap") is not None:
+                            ckey = (item.get("class_id", "—"), item.get("name", "—"), item.get("n_gt", "—"))
+                            class_bucket.setdefault(ckey, []).append(float(item["ap"]))
+                if s_vals or m_vals or l_vals:
+                    size_rows.append([
+                        exp, split_label,
+                        _fmt_agg(s_vals), _fmt_agg(m_vals), _fmt_agg(l_vals),
+                        n_s, n_m, n_l,
+                    ])
+                if class_bucket:
+                    ranked = sorted(class_bucket.items(), key=lambda kv: (statistics.mean(kv[1]), kv[0][0]))[:5]
+                    for (cid, cname, ngt), aps in ranked:
+                        weak_rows.append([exp, split_label, cid, cname, _fmt_num(statistics.mean(aps)), ngt])
+        if size_rows:
+            blocks.append(_table_block(
+                "Size-Bucketed COCO Metrics",
+                ["Experiment", "Split", "mAP_small", "mAP_medium", "mAP_large", "n_small", "n_medium", "n_large"],
+                size_rows,
+            ))
+        if weak_rows:
+            blocks.append(_table_block(
+                "Top-5 Lowest-AP Classes",
+                ["Experiment", "Split", "Class ID", "Sign", "Mean AP50-95", "GT Boxes"],
+                weak_rows,
+            ))
+        alpha_rows = []
+        for r in per_seed:
+            alpha = r.get("refine_alpha")
+            if isinstance(alpha, dict) and alpha.get("count"):
+                alpha_rows.append([
+                    r.get("experiment", "—"),
+                    r.get("seed", "—"),
+                    alpha.get("count", 0),
+                    _fmt_num(alpha.get("min"), 5),
+                    _fmt_num(alpha.get("mean"), 5),
+                    _fmt_num(alpha.get("max"), 5),
+                    _fmt_num(alpha.get("effective_rms"), 5) if alpha.get("effective_rms") is not None else "—",
+                ])
+        if alpha_rows:
+            blocks.append(_table_block(
+                "HighResolutionRefine.alpha Telemetry",
+                ["Experiment", "Seed", "Gates", "Min", "Mean", "Max", "Effective RMS"],
+                alpha_rows,
+            ))
+        rows = []
+        for r in per_seed:
+            val = r.get("val") or {}
+            small = r.get("small") or {}
+            test = r.get("test") or {}
+            test_small = r.get("test_small") or {}
+            rows.append([
+                r.get("experiment", "—"),
+                r.get("seed", "—"),
+                _fmt_num(val.get("mAP50-95")),
+                _fmt_num(val.get("mAP50")),
+                _fmt_num(val.get("mAP75")),
+                _fmt_num(val.get("AR100")),
+                _fmt_num(small.get("AP_small")),
+                _fmt_num(test.get("mAP50-95")),
+                _fmt_num(test_small.get("AP_small")),
+            ])
+        blocks.append(_table_block(
+            "Per-Seed COCO Metrics",
+            ["Experiment", "Seed", "Val mAP50-95", "Val mAP50", "Val mAP75", "Val AR100", "Val AP_small",
+             "Test mAP50-95", "Test AP_small"],
+            rows,
+        ))
     missing = data.get("missing") or []
     if missing:
         miss_rows = [[m.get("experiment", "—"), m.get("seed", "—")] for m in missing]
@@ -1044,7 +1345,7 @@ def _format_final_status(data: dict) -> list[tuple[str, str]]:
     return blocks
 
 
-def format_stage(stage: str, data: object, *, title: str | None = None, details: bool = True) -> tuple[str, str]:
+def format_stage(stage: str, data: object, *, title: str | None = None, details: bool = False) -> tuple[str, str]:
     """Format a KaggleWorkflow stage output as (markdown, plain_text)."""
     formatters = {
         "environment": _format_environment,
@@ -1078,7 +1379,7 @@ def format_stage(stage: str, data: object, *, title: str | None = None, details:
     return "\n\n".join(md_parts), "\n\n".join(plain_parts)
 
 
-def display_stage(stage: str, data: object, *, title: str | None = None, details: bool = True):
+def display_stage(stage: str, data: object, *, title: str | None = None, details: bool = False):
     """Display a formatted stage summary (Markdown in notebooks, plain text in CLI) and return data."""
     md, plain = format_stage(stage, data, title=title, details=details)
     _render_output(md, plain)

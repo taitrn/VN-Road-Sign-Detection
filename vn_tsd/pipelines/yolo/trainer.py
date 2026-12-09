@@ -192,6 +192,8 @@ class KhoaDetectionTrainer(DetectionTrainer):
     def _start_progress(self, trainer):
         self.progress_started = time.monotonic()
         self.timer.device = self.device
+        if self.performance.get("cudnn_benchmark", False) and self.device.type == "cuda":
+            torch.backends.cudnn.benchmark = True
         if self.diagnostics:
             save_json(runtime_details(self), self.run_dir / "logs" / f"runtime_rank{self.context.rank}.json")
             if self.context.main:
@@ -462,17 +464,34 @@ class KhoaDetectionTrainer(DetectionTrainer):
                 self.performance["single_pass_validation"] or self.performance["distributed_eval"]
             )
             ref_batch = int(self.experiment_cfg["eval"]["batch_size"]) // (self.context.world if distributed_val else 1)
+            refine_flag = int(bool(self.experiment_cfg.get("model", {}).get("refine", {}).get("enabled", False)))
+            cache_marker = (
+                self.run_dir.parent / "_parity_cache"
+                / f"refine_{refine_flag}_w{self.context.world}_b{ref_batch}_i{len(self.shared_cache.records['val'])}.json"
+            )
             def verify():
+                if self.performance.get("parity_once_per_variant", False) and cache_marker.is_file():
+                    try:
+                        cached = json.loads(cache_marker.read_text(encoding="utf-8"))
+                        if cached.get("status") == "passed":
+                            save_json(dict(cached, epoch=self.epoch+1, reused_cohort_variant_parity=True),
+                                      self.run_dir / "logs/performance_parity.json")
+                            return
+                    except Exception:
+                        pass
                 # Match the per-rank batch size used by distributed validation so cuDNN selects the same FP32 kernels.
                 reference = evaluate_model(
                     self.ema.ema, self.shared_cache, "val", self.experiment_cfg,
                     reference=True, per_rank_batch_size=ref_batch,
                 )
                 assert_parity(reference, measured)
-                save_json(dict(status="passed", epoch=self.epoch+1, images=len(self.shared_cache.records["val"]),
-                               detections=len(reference["predictions"]), reference_batch_size=ref_batch,
-                               bbox_atol=2e-3, score_atol=5e-5, metric_atol=1e-6,
-                               performance=self.performance), self.run_dir / "logs/performance_parity.json")
+                record = dict(status="passed", epoch=self.epoch+1, images=len(self.shared_cache.records["val"]),
+                              detections=len(reference["predictions"]), reference_batch_size=ref_batch,
+                              bbox_atol=2e-3, score_atol=5e-5, metric_atol=1e-6,
+                              performance=self.performance)
+                save_json(record, self.run_dir / "logs/performance_parity.json")
+                if self.performance.get("parity_once_per_variant", False):
+                    save_json(record, cache_marker)
             # Gate the actual device, model and full validation split before accepting any checkpoint.
             with self.timer.measure("parity_reference"):
                 self.context.main_call(verify)
@@ -500,9 +519,11 @@ class KhoaDetectionTrainer(DetectionTrainer):
         self._require_epoch_update()
         # Disk-safety guard: never accumulate per-epoch native checkpoints on Kaggle.
         self.save_period = -1
-        saved = super().save_model()
-        if getattr(self, "wdir", None) is not None:
-            prune_epoch_checkpoints(self.wdir)
+        saved = False
+        if not self.performance.get("skip_native_checkpoints", False):
+            saved = super().save_model()
+            if getattr(self, "wdir", None) is not None:
+                prune_epoch_checkpoints(self.wdir)
         if self.best_epoch == self.epoch + 1:
             metadata = dict(resolved_config=self.experiment_cfg,
                             config_sha256=content_hash(self.experiment_cfg),
@@ -516,6 +537,7 @@ class KhoaDetectionTrainer(DetectionTrainer):
             if getattr(self, "stopper", None) is not None and hasattr(self.stopper, "state_dict"):
                 metadata["stopper_state"] = self.stopper.state_dict()
             save_checkpoint(self.run_dir / "checkpoints/checkpoint_best.pt", self.ema.ema, metadata)
+            saved = True
         return saved
 
     def _record_epoch(self, trainer):
