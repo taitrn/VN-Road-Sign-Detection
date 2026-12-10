@@ -227,6 +227,7 @@ def test_mode_planning_and_runtime_overrides(workflow, monkeypatch, mode, expect
     monkeypatch.setattr(kaggle, "prepare_matrix", prepare)
     result = workflow.planning()
     assert calls[0]["experiments"] == expected_experiments and list(calls[0]["seeds"]) == expected_seeds
+    assert calls[0]["pairs"] == (kaggle.factorial_pairs(expected_seeds) if mode in ("factorial", "preflight") else None)
     assert calls[0]["runtime_overrides"] == dict(wandb_entity="explicit-runtime")
     assert all(row["train"]["batch_size"] == 8 and row["evaluation"]["batch_size"] == 16 for row in result)
     if mode == "smoke":
@@ -557,3 +558,21 @@ def test_wandb_team_entity_required_and_concise_filter_keeps_standard_lines(work
     assert rendered[1] == epoch  # train_log.py format, verbatim
     assert rendered[2] == "[train] early stopping at epoch 11 (patience=10)"
     assert "Profile" not in sink.getvalue() and "Native validation" not in sink.getvalue()
+
+
+def test_analysis_of_sixteen_run_factorial_uses_three_complete_seeds(workflow, cache_cfg):
+    workflow.cohort = dict(identity="fixture")
+    pairs = kaggle.factorial_pairs([42, 7, 21, 123, 2026])
+    workflow.plan = [dict(experiment=e, cfg=dict(copy.deepcopy(cache_cfg), seed=s)) for e, s in pairs]
+    workflow.inventory = [dict(state="completed", experiment=e, seed=s, run_dir=f"{e}_{s}", cohort=workflow.cohort,
+                               evaluation_identity=dict(source="fixture"),
+                               metrics=dict(val={"mAP50-95": .3 + .01 * kaggle.EXPERIMENTS.index(e)}, extended={},
+                                            checkpoint_sha256=f"{e}_{s}"))
+                          for e, s in pairs]
+    analysis = workflow.analyze()
+    assert analysis["missing"] == []
+    summary = analysis["factorial"]["mAP50-95"]
+    assert summary["complete_seeds"] == [42, 7, 21] and summary["missing"] == []
+    assert summary["effects"]["refinement"]["n"] == 3
+    assert analysis["conditions"]["yolo_refine_on"]["val"]["mAP50-95"]["n"] == 5
+    assert analysis["conditions"]["yolo_refine_off"]["val"]["mAP50-95"]["n"] == 3

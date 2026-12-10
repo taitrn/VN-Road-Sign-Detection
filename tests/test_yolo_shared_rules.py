@@ -90,3 +90,22 @@ def test_parity_reference_runs_once_per_variant_then_reuses_marker(tmp_path, mon
     assert references == [16]  # the second run of the same variant reuses the passed marker
     assert first["status"] == second["status"] == "passed"
     assert second["reused_cohort_variant_parity"] is True and "reused_cohort_variant_parity" not in first
+
+
+def test_factorial_plan_three_full_seeds_then_online_on_pair(cache_cfg, tmp_path, monkeypatch):
+    from vn_tsd.pipelines.yolo import experiments, train as train_mod
+    pairs = experiments.factorial_pairs([42, 7, 21, 123, 2026])
+    assert len(pairs) == 16 and pairs[:4] == [(e, 42) for e in experiments.EXPERIMENTS]
+    assert pairs[12:] == [("yolo_baseline_on", 123), ("yolo_refine_on", 123),
+                          ("yolo_baseline_on", 2026), ("yolo_refine_on", 2026)]
+    weights = tmp_path / "yolo26m.pt"
+    weights.write_bytes(b"weights")
+    monkeypatch.setattr(train_mod, "provenance", lambda cfg: dict(
+        git_commit="a" * 40, git_status="", source_sha256="src", versions={},
+        python="3.10", prediction_policy="p", stopping_policy="s"))
+    plan, cohort = experiments.prepare_matrix(cache_cfg["data"]["root"], weights,
+                                              seeds=(42, 7, 21, 123, 2026), pairs=pairs)
+    assert [(p["experiment"], p["cfg"]["seed"]) for p in plan] == pairs
+    assert len(cohort["configurations"]) == 16
+    with pytest.raises(ValueError, match="distinct pairs"):
+        experiments.prepare_matrix(cache_cfg["data"]["root"], weights, seeds=(42,), pairs=[("yolo_refine_on", 7)])

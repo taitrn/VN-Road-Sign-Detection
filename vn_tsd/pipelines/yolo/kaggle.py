@@ -22,7 +22,7 @@ from vn_tsd.data.dataset_contract import (
     ProcessedCache, content_hash, file_hash, load_cache, save_verified_cache, stage_training_cache,
 )
 from vn_tsd.pipelines.yolo.experiments import (
-    EXPERIMENTS, FINAL_SEEDS, claim_attempt, discover_runs, factorial_summary, inspect_run,
+    EXPERIMENTS, FINAL_SEEDS, claim_attempt, discover_runs, factorial_pairs, factorial_summary, inspect_run,
     launch_matrix, prepare_matrix, recover_run, verify_export,
 )
 from vn_tsd.pipelines.yolo.weights import OFFICIAL_YOLO26M_SHA256
@@ -408,8 +408,10 @@ class KaggleWorkflow:
         seeds = (self.base_cfg["seeds"] if self.settings["final_seeds"] is None else self.settings["final_seeds"]) if self.mode == "final_seeds" else self.settings["seeds"]
         if self.mode not in ("factorial", "preflight", "final_seeds"):
             seeds = [self.settings["single_seed"]]
+        pairs = factorial_pairs(seeds) if self.mode in ("factorial", "preflight") else None
         self.plan, self.cohort = prepare_matrix(self.cache.root, self.weights["path"], experiments=experiments,
-                                               seeds=seeds, runtime_overrides=self.settings["runtime_overrides"])
+                                               seeds=seeds, runtime_overrides=self.settings["runtime_overrides"],
+                                               pairs=pairs)
         if self.cohort["git_commit"] != self.source["commit"]:
             raise ValueError("Source changed after notebook checkout")
         if self.mode in SMOKE_MODES:
@@ -766,7 +768,9 @@ class KaggleWorkflow:
                     metrics[metric] = statistics_for(values)
                 conditions[experiment][split] = metrics
         seeds = tuple(dict.fromkeys(p["cfg"]["seed"] for p in self.plan))
-        factorial = ({m: factorial_summary(runs, metric=m, seeds=seeds) for m in METRICS}
+        # Only seeds planned for all four configurations enter the 2x2 paired analysis.
+        factorial_seeds = tuple(s for s in seeds if all((e, s) in planned for e in EXPERIMENTS))
+        factorial = ({m: factorial_summary(runs, metric=m, seeds=factorial_seeds) for m in METRICS}
                      if set(p[0] for p in planned) == set(EXPERIMENTS) else dict(status="not_applicable", reason="Not a four-condition factorial plan"))
         self.analysis = dict(per_seed=rows, conditions=conditions, factorial=factorial,
                              missing=[dict(experiment=e, seed=s) for e, s in sorted(planned-available)],

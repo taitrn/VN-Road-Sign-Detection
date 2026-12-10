@@ -21,12 +21,26 @@ from vn_tsd.pipelines.yolo.diagnostics import diagnostic_zip, run_logged, write_
 EXPERIMENTS = ("yolo_baseline_off", "yolo_baseline_on", "yolo_refine_off", "yolo_refine_on")
 ABLATION_SEEDS = (42, 7, 21)
 FINAL_SEEDS = (42, 7, 21, 123, 2026)
+ONLINE_EXPERIMENTS = ("yolo_baseline_on", "yolo_refine_on")
+
+
+def factorial_pairs(seeds):
+    """First three seeds run all four configurations; later seeds run only the online-ON pair.
+
+    Seed-major order completes paired seed blocks first, which matters when a cohort spans sessions.
+    """
+    seeds = list(seeds)
+    return ([(e, s) for s in seeds[:3] for e in EXPERIMENTS]
+            + [(e, s) for s in seeds[3:] for e in ONLINE_EXPERIMENTS])
 
 
 @reported("Resolve experiment matrix")
 def prepare_matrix(data_root, pretrained, *, experiments=EXPERIMENTS, seeds=ABLATION_SEEDS,
-                   runtime_overrides=None):
-    """Resolve a cohort once, including data, weights, source, and dependency identities."""
+                   runtime_overrides=None, pairs=None):
+    """Resolve a cohort once, including data, weights, source, and dependency identities.
+
+    `pairs` lists (experiment, seed) runs explicitly; by default every experiment runs every seed.
+    """
     from vn_tsd.config.resolve import resolve_config
     from vn_tsd.pipelines.yolo.config import validate_config
     from vn_tsd.pipelines.yolo.train import provenance
@@ -38,16 +52,21 @@ def prepare_matrix(data_root, pretrained, *, experiments=EXPERIMENTS, seeds=ABLA
     pretrained = Path(pretrained).resolve()
     if not pretrained.is_file():
         raise ValueError("Attach the publisher YOLO26m pretrained checkpoint")
+    if pairs is None:
+        pairs = [(experiment, seed) for experiment in experiments for seed in seeds]
+    pairs = [tuple(pair) for pair in pairs]
+    if (not pairs or len(set(pairs)) != len(pairs)
+            or any(e not in experiments or s not in seeds for e, s in pairs)):
+        raise ValueError("Planned runs must be distinct pairs of the chosen experiments and seeds")
     plan = []
-    for experiment in experiments:
-        for seed in seeds:
-            overrides = load_yaml(REPO_ROOT / f"configs/experiments/{experiment}.yaml")
-            overrides.update(seed=seed, data=dict(root=str(Path(data_root).resolve())),
-                             runtime_cfg=dict(runtime_overrides or {}, yolo_pretrained=str(pretrained)))
-            cfg = validate_config(resolve_config(REPO_ROOT / "configs/pipelines/yolo26m.yaml",
-                                                 REPO_ROOT / "configs/shared.yaml",
-                                                 REPO_ROOT / "configs/runtime/kaggle.yaml", overrides))
-            plan.append(dict(experiment=experiment, cfg=cfg, overrides=overrides))
+    for experiment, seed in pairs:
+        overrides = load_yaml(REPO_ROOT / f"configs/experiments/{experiment}.yaml")
+        overrides.update(seed=seed, data=dict(root=str(Path(data_root).resolve())),
+                         runtime_cfg=dict(runtime_overrides or {}, yolo_pretrained=str(pretrained)))
+        cfg = validate_config(resolve_config(REPO_ROOT / "configs/pipelines/yolo26m.yaml",
+                                             REPO_ROOT / "configs/shared.yaml",
+                                             REPO_ROOT / "configs/runtime/kaggle.yaml", overrides))
+        plan.append(dict(experiment=experiment, cfg=cfg, overrides=overrides))
     with Progress("Validate matrix dataset"):
         cache = load_cache(plan[0]["cfg"])
     message(f"Planned {len(plan)} runs: " + ", ".join(f"{p['experiment']} seed={p['cfg']['seed']}" for p in plan))

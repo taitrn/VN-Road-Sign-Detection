@@ -55,7 +55,7 @@ Point `--data-root` at the **processed** cache containing `data.yaml`, `meta.jso
 
 YOLO defaults: publisher `yolo26m.pt`, full fine-tuning, 50 epochs maximum, AdamW with LR 0.0002, warmup 3 epochs, cosine decay, shared global training/evaluation batches 8/16, and patience 10. Best means **validation COCO mAP50-95**; additional metrics are mAP50, mAP75, AR100, AP_small, and AR100_small. Unsupported metrics are `null`, displayed as N/A.
 
-The four overrides are `yolo_baseline_off`, `yolo_baseline_on`, `yolo_refine_off`, and `yolo_refine_on` under `configs/experiments/`. Refinement adds an identity-initialized residual convolution branch at P3. Online ON enables the configured Mosaic and geometric jitter; MixUp and HSV remain separately controlled. Flipping is prohibited for directional classes. RGB conversion, letterbox geometry, and normalization remain mandatory with online OFF. There are no implicit Albumentations transforms.
+The four overrides are `yolo_baseline_off`, `yolo_baseline_on`, `yolo_refine_off`, and `yolo_refine_on` under `configs/experiments/`. The notebook `factorial` mode runs seeds 42, 7, 21 for all four and seeds 123, 2026 for the two online-ON configurations only (16 runs); the paired 2x2 analysis uses the three complete seeds, and the online-ON configurations report five-seed mean and standard deviation. Refinement adds an identity-initialized residual convolution branch at P3. Online ON enables the configured Mosaic and geometric jitter; MixUp and HSV remain separately controlled. Flipping is prohibited for directional classes. RGB conversion, letterbox geometry, and normalization remain mandatory with online OFF. There are no implicit Albumentations transforms.
 
 ## Train
 
