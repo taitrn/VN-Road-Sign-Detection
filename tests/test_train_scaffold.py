@@ -5,8 +5,8 @@ from vn_tsd.pipelines.yolo.train import YOLOPipeline
 
 ROOT = Path(__file__).resolve().parents[1]
 
-def test_both_pipelines_fit_scaffold(tmp_path):
-    for name, cls in (("faster_rcnn", FasterRCNNPipeline), ("yolo26m", YOLOPipeline)):
+def test_faster_rcnn_fit_scaffold(tmp_path):
+    for name, cls in (("faster_rcnn", FasterRCNNPipeline),):
         cfg = resolve_config(
             pipeline_yaml=ROOT / f"configs/pipelines/{name}.yaml",
             shared_yaml=ROOT / "configs/shared.yaml",

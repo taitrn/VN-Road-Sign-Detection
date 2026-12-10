@@ -11,12 +11,19 @@ def main(argv=None) -> None:
     p = argparse.ArgumentParser(description="Evaluate a detection run")
     p.add_argument("--pipeline", required=True, choices=["faster_rcnn", "yolo26m"])
     p.add_argument("--run-dir", required=True)
+    p.add_argument("--split", choices=["val", "test"], default=None,
+                   help="Defaults to eval.split in the saved config (test)")
+    p.add_argument("--data-root", default=None)
+    p.add_argument("--device", choices=["cpu", "cuda"], default="cpu")
     args = p.parse_args(argv)
-    print("TODO [Team pipeline YOLO26m + preprocessing online] / [Team pipeline Faster R-CNN + preprocessing online]: eval not implemented. Fill only your pipeline branch.")
-    print("pipeline:", args.pipeline)
-    print("run_dir:", Path(args.run_dir))
-    # TODO [Team pipeline YOLO26m + preprocessing online]: if pipeline is yolo26m, load the Ultralytics checkpoint and report mAP.
-    # TODO [Team pipeline Faster R-CNN + preprocessing online]: if pipeline is faster_rcnn, load the torchvision checkpoint and report mAP.
+    if args.pipeline != "yolo26m":
+        p.error("Faster R-CNN evaluation is not implemented by this pipeline")
+    from vn_tsd.pipelines.yolo.train import YOLOPipeline
+    from vn_tsd.utils.io import load_yaml
+    run_dir = Path(args.run_dir)
+    cfg = load_yaml(run_dir / "resolved_config.yaml")
+    split = args.split or cfg.get("eval", {}).get("split", "test")
+    print(YOLOPipeline(cfg, run_dir).evaluate(split, data_root=args.data_root, device=args.device))
 
 if __name__ == "__main__":
     main()
