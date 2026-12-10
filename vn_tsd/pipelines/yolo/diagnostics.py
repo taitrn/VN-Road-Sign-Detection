@@ -119,20 +119,13 @@ _EPOCH_RE = re.compile(
     r"\s*\|\s*train_loss:\s*(?P<tl>[0-9.]+)\s*\|\s*val_loss:\s*(?P<vl>[0-9.]+)"
     r"\s*\|\s*mAP50-95:\s*(?P<map>N/A|[0-9.]+)\s*\|\s*mAP50:\s*(?P<map50>N/A|[0-9.]+)"
 )
-_CKPT_RE = re.compile(
-    r"\[Checkpoint progress\]\s+best_epoch=(?P<best>\S+)\s+best_val_mAP50-95=(?P<bval>[0-9.]+)"
-    r"\s+patience=(?P<pat>\S+)\s+elapsed=(?P<el>\S+)\s+ETA[^=]*=(?P<eta>\S+)"
-)
-
-
 class ConciseTrainingFilter:
-    """Collapse multi-line per-epoch subprocess noise into 1 crisp line per epoch on notebook UI."""
+    """Show only the shared train_log epoch/early-stop lines (verbatim), W&B links, and errors."""
 
     def __init__(self, target):
         self.target = target
         self.sanitizer = StreamSanitizer(self._Sink(self))
         self._buf = ""
-        self._pending_epoch: str | None = None
 
     class _Sink:
         def __init__(self, owner):
@@ -157,9 +150,6 @@ class ConciseTrainingFilter:
         if self._buf:
             self._handle_line(self._buf)
             self._buf = ""
-        if self._pending_epoch is not None:
-            self._emit(self._pending_epoch)
-            self._pending_epoch = None
         self.target.flush()
 
     def _emit(self, line: str) -> None:
@@ -176,37 +166,12 @@ class ConciseTrainingFilter:
         stripped = line.strip()
         if not stripped:
             return
-        m_ep = _EPOCH_RE.search(stripped)
-        if m_ep:
-            if self._pending_epoch is not None:
-                self._emit(self._pending_epoch)
-            star = " ★" if "[BEST VAL" in stripped else ""
-            ep = int(m_ep.group("ep"))
-            tot = int(m_ep.group("tot"))
-            tl = float(m_ep.group("tl"))
-            vl = float(m_ep.group("vl"))
-            self._pending_epoch = (
-                f"  [ep {ep:02d}/{tot:02d}] loss {tl:.3f}/{vl:.3f} | "
-                f"val mAP50-95={m_ep.group('map')} (mAP50={m_ep.group('map50')}){star}"
-            )
-            return
-        m_ck = _CKPT_RE.search(stripped)
-        if m_ck and self._pending_epoch is not None:
-            combined = (
-                f"{self._pending_epoch} | best_ep={m_ck.group('best')} "
-                f"({float(m_ck.group('bval')):.4f}) | pat {m_ck.group('pat')} | ETA {m_ck.group('eta')}"
-            )
-            self._pending_epoch = None
-            self._emit(combined)
-            return
-        if self._pending_epoch is not None:
-            self._emit(self._pending_epoch)
-            self._pending_epoch = None
-        if "View run at " in stripped:
+        if _EPOCH_RE.search(stripped) or stripped.startswith(("[train] early stopping", "[Disk guard]")):
+            # train_log.py owns this format; never rewrite it.
+            self._emit(stripped)
+        elif "View run at " in stripped:
             url = stripped.split("View run at ", 1)[1].strip()
             self._emit(f"  [W&B] {url}")
-        elif stripped.startswith(("[train] early stopping", "[Disk guard]")):
-            self._emit(f"  {stripped}")
         elif any(err in stripped for err in ("Traceback (most recent call last)", "RuntimeError:", "ValueError:", "FloatingPointError:")):
             self._emit(f"  {stripped}")
 

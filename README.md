@@ -13,6 +13,28 @@ Vietnamese road-sign detection for CO3133 Deep Learning. The repository contains
 
 The offline team owns preprocessing and EDA; the YOLO and Faster R-CNN teams own their respective model/online code; the demo team owns presentation and scene geometry. Preserve shared class IDs and splits. Do not edit packaged submission copies when changing source.
 
+## Shared training rules (both pipelines)
+
+These come from the team README on `main` and `configs/shared.yaml`. Change them only with the other pipeline team.
+
+- W&B is mandatory: team `HCMUT_DL`, project `BTL`. A key that cannot write there stops the run; there is no fallback entity.
+- Run name on W&B: `{pipeline}_s{seed}_ep{epochs}_bs{batch_size}[_online]_{hash8}`, e.g. `yolo26m_s42_ep50_bs8_a1b2c3d4`. `_online` only when online preprocessing is on. YOLO variants (baseline/refine, online/offline) are W&B tags, not name tokens.
+- Training ends with automatic test evaluation; `tools/run_eval` also runs it on its own.
+- Seeds: search with 42; after locking the config, run 7, 21, 123, 2026 and report mean and standard deviation.
+- Full training in one stage from pretrained weights, with learning-rate warmup. No freeze-then-unfreeze stages.
+- Kaggle 2x T4, `torchrun --nproc_per_node=2` (DDP, NCCL), AMP. Train and eval batches are totals over both GPUs and identical in both pipelines; YOLO passes the total to Ultralytics unchanged.
+- Early stopping patience 10, shared like the batch sizes.
+- Best checkpoint: validation mAP50-95 after every epoch. Also report mAP50, mAP75, AR100.
+- Horizontal flip stays off (mirror-pair sign classes). Online preprocessing never modifies the offline cache.
+
+Training logs go through `vn_tsd/runtime/train_log.py` only. In-epoch bar: `[train] Epoch  1/50` with a `loss` postfix (main rank only). One line per epoch:
+
+`[train] Epoch  1/50 | train_loss: 1.2346 | val_loss: 0.9877 | mAP50-95: 0.4100 | mAP50: 0.7200 | mAP75: 0.4500 | AR100: 0.5500 | lr: 5.00e-03`
+
+An improved validation mAP50-95 appends `-> [BEST VAL mAP50-95: 0.4100]`; early stopping prints `[train] early stopping at epoch 10 (patience=10)`.
+
+Run layout: `outputs/<pipeline>/<run_id>/` with `resolved_config.yaml`, `metrics.json`, `history.json`, `figures/`, `checkpoints/checkpoint_best.pt`, and `run.zip`.
+
 ## Install and verify
 
 Use an isolated Python 3.10+ environment with a compatible torch/torchvision pair. Detection requires the exact Ultralytics and pycocotools versions in `pyproject.toml`.

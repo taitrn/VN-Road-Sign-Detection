@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import math
 import copy
+import json
 import logging
 import time
 from pathlib import Path
@@ -19,7 +20,8 @@ from vn_tsd.pipelines.yolo.coco_eval import evaluate_model
 from vn_tsd.pipelines.yolo.model import save_checkpoint
 from vn_tsd.pipelines.yolo.refine import HighResolutionRefine, alpha_stats, install_refinement
 from vn_tsd.pipelines.yolo.predict import postprocess
-from vn_tsd.pipelines.yolo.progress import Progress, duration, message
+from vn_tsd.pipelines.yolo.progress import Progress, message
+from vn_tsd.runtime.train_log import note_loss, train_bar
 from vn_tsd.pipelines.yolo.performance import settings, StageTimer, GPUUtilization
 from vn_tsd.pipelines.yolo.diagnostics import (
     append_event, augmentation_graph, gradient_summary, number, runtime_details, save_upstream_sources,
@@ -39,6 +41,33 @@ def prune_epoch_checkpoints(weights_dir: str | Path) -> list[Path]:
             path.unlink(missing_ok=True)
             removed.append(path)
     return removed
+
+
+class _SharedTrainBar:
+    """train_log.train_bar behind the native pbar interface; native descriptions are dropped."""
+    def __init__(self, iterable, total, epoch, total_epochs, main):
+        self.bar = train_bar(_Sized(iterable, total), epoch, total_epochs, is_main=main)
+
+    def __iter__(self):
+        return iter(self.bar)
+
+    def set_description(self, *_args, **_kwargs):
+        pass
+
+    def close(self):
+        self.bar.close()
+
+
+class _Sized:
+    """Give tqdm the batch count of the native enumerate(train_loader)."""
+    def __init__(self, iterable, total):
+        self.iterable, self.total = iterable, total
+
+    def __iter__(self):
+        return iter(self.iterable)
+
+    def __len__(self):
+        return self.total
 
 
 class ValidationStopping:
@@ -189,8 +218,21 @@ class KhoaDetectionTrainer(DetectionTrainer):
         self.add_callback("on_train_epoch_end", self._epoch_complete)
         self.add_callback("on_train_batch_start", self._batch_start)
 
+    def _do_train(self):
+        # Swap only the native per-batch bar for the shared train_log bar; training is unchanged.
+        import ultralytics.engine.trainer as native
+        original = native.TQDM
+        native.TQDM = self._train_bar
+        try:
+            return super()._do_train()
+        finally:
+            native.TQDM = original
+
+    def _train_bar(self, iterable, total=None, **_):
+        self._bar = _SharedTrainBar(iterable, total, self.epoch + 1, self.epochs, self.context.main)
+        return self._bar
+
     def _start_progress(self, trainer):
-        self.progress_started = time.monotonic()
         self.timer.device = self.device
         if self.performance.get("cudnn_benchmark", False) and self.device.type == "cuda":
             torch.backends.cudnn.benchmark = True
@@ -228,6 +270,9 @@ class KhoaDetectionTrainer(DetectionTrainer):
                         scale=number(self.scaler.get_scale()),
                         learning_rates=[group["lr"] for group in self.optimizer.param_groups])
         self.timer.stop("train_batch", getattr(self, "_batch_token", None))
+        bar = getattr(self, "_bar", None)
+        if bar is not None and self.context.main and self.tloss:
+            note_loss(bar.bar, sum(float(value) for value in self.tloss.values()))
         self._wait_start = self.timer.start()
         self.batch_index += 1
 
@@ -603,12 +648,6 @@ class KhoaDetectionTrainer(DetectionTrainer):
         save_json(self.history, self.run_dir / "history.json")
         log_epoch(self.epoch + 1, self.epochs, train_loss, val_loss, self.last_coco["metrics"],
                   learning_rate, is_best=row["is_best"])
-        elapsed = time.monotonic() - self.progress_started
-        eta = elapsed / (self.epoch + 1) * (self.epochs - self.epoch - 1)
-        message(f"[Checkpoint progress] best_epoch={self.best_epoch} best_val_mAP50-95={self.coco_best:.6f} "
-                f"patience={row['patience_count']}/{self.args.patience} elapsed={duration(elapsed)} "
-                f"ETA to configured {self.epochs} epochs at observed rate={duration(eta)} "
-                "(early stopping may finish sooner)", enabled=self.context.main)
         self.tracking.log(row)
         if (getattr(self, "stop", False) and (self.epoch + 1) < self.epochs
                 and row["patience_count"] >= self.args.patience):

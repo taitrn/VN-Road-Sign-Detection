@@ -509,7 +509,7 @@ def test_diagnostic_settings_are_available_in_first_cell():
     assert settings['smoke_variants'] == ['baseline','refine']
 
 
-def test_wandb_entity_auto_fallback_and_concise_training_filter(workflow, monkeypatch):
+def test_wandb_team_entity_required_and_concise_filter_keeps_standard_lines(workflow, monkeypatch):
     import io
     import types
     from vn_tsd.pipelines.yolo import tracking
@@ -533,24 +533,27 @@ def test_wandb_entity_auto_fallback_and_concise_training_filter(workflow, monkey
     workflow.settings["runtime_overrides"].pop("wandb_entity", None)
     workflow.base_cfg["runtime_cfg"].pop("wandb_entity", None)
 
-    res = workflow.tracking()
-    assert res["settings"]["entity"] == "personal-user-entity"
-    assert res["settings"]["fallback_from_entity"] == "HCMUT_DL"
-    assert workflow.settings["runtime_overrides"]["wandb_entity"] == "personal-user-entity"
-    assert workflow.base_cfg["runtime_cfg"]["wandb_entity"] == "personal-user-entity"
+    # No silent fallback to the key's personal entity: the team destination is mandatory.
+    with pytest.raises(RuntimeError, match="cannot write to entity 'HCMUT_DL'"):
+        workflow.tracking()
+    assert "wandb_entity" not in workflow.settings["runtime_overrides"]
+    assert "wandb_entity" not in workflow.base_cfg["runtime_cfg"]
 
+    epoch = ("[train] Epoch  1/50 | train_loss: 1.5000 | val_loss: 2.2500 | mAP50-95: 0.3123 | mAP50: 0.4567 "
+             "| mAP75: 0.2000 | AR100: 0.4000 | lr: 1.00e-04 -> [BEST VAL mAP50-95: 0.3123]")
     sink = io.StringIO()
     filt = ConciseTrainingFilter(sink)
     filt.write("1/50 2.77G 1.186 8.667: 100% 333/333\n")
     filt.write("wandb: View run at https://app.forge.coreweave.com/u/BTL/runs/abc123\n")
     filt.write("[Native validation] START | elapsed 0.0s\n")
-    filt.write("[train] Epoch  1/50 | train_loss: 1.5000 | val_loss: 2.2500 | mAP50-95: 0.3123 | mAP50: 0.4567 | mAP75: 0.2000 | AR100: 0.4000 | lr: 1.00e-04 -> [BEST VAL mAP50-95: 0.3123]\n")
-    filt.write("[Checkpoint progress] best_epoch=1 best_val_mAP50-95=0.312300 patience=0/10 elapsed=1m10s ETA to configured 50 epochs at observed rate=57m10s (early stopping may finish sooner)\n")
+    filt.write(epoch + "\n")
     filt.write("[Profile rank=0] epoch=1 wall=75.0s stages={'train_batch': 60.0}\n")
+    filt.write("[train] early stopping at epoch 11 (patience=10)\n")
     filt.finish()
 
     rendered = sink.getvalue().strip().splitlines()
-    assert len(rendered) == 2
+    assert len(rendered) == 3
     assert "[W&B] https://app.forge.coreweave.com/u/BTL/runs/abc123" in rendered[0]
-    assert "[ep 01/50]" in rendered[1] and "★" in rendered[1] and "pat 0/10" in rendered[1]
+    assert rendered[1] == epoch  # train_log.py format, verbatim
+    assert rendered[2] == "[train] early stopping at epoch 11 (patience=10)"
     assert "Profile" not in sink.getvalue() and "Native validation" not in sink.getvalue()

@@ -117,6 +117,13 @@ def test_real_cpu_training_reload_eval_and_prediction(cache_cfg, tmp_path, refin
             load_checkpoint(corrupt)
     tested = YOLOPipeline(cache_cfg, run).evaluate("test", device="cpu")
     assert tested["split"] == "test" and file_hash(checkpoint) == checkpoint_hash
+    if not refine:  # Refine runs went through recovery, which re-scores val from the file.
+        assert json.loads((run / "metrics_val.json").read_text())["source"].startswith("validation of selected epoch 1")
+    # The reused selected-epoch val score must match a fresh score of the saved checkpoint file.
+    rescored = YOLOPipeline(cache_cfg, run).evaluate("val", device="cpu")
+    for key, value in result["val"].items():
+        assert (value is None) == (rescored["metrics"][key] is None)
+        assert value is None or abs(value - rescored["metrics"][key]) <= 1e-6, key
     if auto_test:
         assert result["test"] == tested["metrics"]
     lock_run_protocol(run, note="Fixture-only frozen design; not a benchmark")
@@ -142,6 +149,7 @@ def test_post_training_failure_retains_recoverable_stage(cache_cfg, tmp_path, mo
     class FakeTrainer:
         def __init__(self, **kwargs):
             self.successful_updates, self.skipped_updates, self.best_epoch = 1, 0, 1
+            self.best_val = None  # Keep this orchestration fixture on the evaluate() path.
         def get_model(self, **kwargs):
             return torch.nn.Linear(1, 1)
         def train(self):

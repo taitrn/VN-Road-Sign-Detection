@@ -258,7 +258,7 @@ def configure_tracking(cfg, secret_name, *, enabled=True):
             raise RuntimeError("Add WANDB_API_KEY in Kaggle Secrets and grant this notebook access, "
                                "or supply it through the environment. Secret contents were not logged") from None
     try:
-        resolved = tracking_preflight(cfg, resolve_entity=True)
+        resolved = tracking_preflight(cfg, check_write=True)
     except TypeError:
         resolved = tracking_preflight(cfg)
     return dict(status="completed", authenticated=True, project_write_permission="checked by preflight and rank-zero init",
@@ -396,12 +396,6 @@ class KaggleWorkflow:
 
     def tracking(self):
         result = configure_tracking(self.base_cfg, self.settings["secret_name"], enabled=self.settings["check_wandb"])
-        resolved_settings = result.get("settings") if isinstance(result, dict) else None
-        if isinstance(resolved_settings, dict) and resolved_settings.get("fallback_from_entity"):
-            entity = resolved_settings["entity"]
-            self.settings.setdefault("runtime_overrides", {})["wandb_entity"] = entity
-            self.base_cfg.setdefault("runtime_cfg", {})["wandb_entity"] = entity
-            message(f"[W&B] Team entity '{resolved_settings['fallback_from_entity']}' not writable; auto-selected '{entity}'")
         self.steps["tracking"] = result["status"]
         return self.report("tracking_preflight.json", result)
 
@@ -524,7 +518,10 @@ class KaggleWorkflow:
         return imported
 
     def preflight(self):
-        run_contract_tests(self.repo, quiet=is_notebook())
+        # CPU contract tests only in preflight mode; training sessions keep the GPU/DDP checks below.
+        tests = "non-integration" if self.mode == "preflight" else "skipped (run MODE=preflight)"
+        if self.mode == "preflight":
+            run_contract_tests(self.repo, quiet=is_notebook())
         from PIL import Image
         import torch
         from vn_tsd.pipelines.yolo.model import build_yolo26m
@@ -555,7 +552,7 @@ class KaggleWorkflow:
             raise RuntimeError("Distributed preflight did not complete")
         self.reports.append(probe)
         self.steps["preflight"] = "completed"
-        return self.report("preflight.json", dict(status="completed", tests="non-integration",
+        return self.report("preflight.json", dict(status="completed", tests=tests,
                                                   pretrained_initialization=True, prediction_geometry=True, distributed=result))
 
     def _targets(self, *, pending=False):

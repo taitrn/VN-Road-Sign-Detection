@@ -223,7 +223,7 @@ class YOLOPipeline(BasePipeline):
                                config_sha256=content_hash(self.cfg),
                                supports_training_resume=False)
                 save_json(trained, self.run_dir / "training_complete.json")
-                return complete_run(self, trained, cache, tracking)
+                return complete_run(self, trained, cache, tracking, val_result=trainer.best_val)
             metrics = context.main_call(finalize)
             success = True
             return metrics

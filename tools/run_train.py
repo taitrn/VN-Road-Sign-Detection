@@ -59,9 +59,9 @@ def main(argv=None) -> None:
         p.error("torchrun requires --run-dir shared by every rank")
     base_name = args.run_name
     if base_name is None:
-        variant = "_refine" if cfg.get("model", {}).get("refine", {}).get("enabled") else ""
+        # Shared template {pipeline}_s{seed}_ep{epochs}_bs{batch_size}[_online]_{hash8}; variants go to W&B tags.
         online = "_online" if cfg.get("online_preprocess", {}).get("enabled") else ""
-        base_name = f"{args.pipeline}{variant}_s{cfg['seed']}_ep{cfg['train']['epochs']}_bs{cfg['train']['batch_size']}{online}"
+        base_name = f"{args.pipeline}_s{cfg['seed']}_ep{cfg['train']['epochs']}_bs{cfg['train']['batch_size']}{online}"
     if world > 1:
         launch_id = os.environ.get("TORCHELASTIC_RUN_ID")
         if not launch_id:

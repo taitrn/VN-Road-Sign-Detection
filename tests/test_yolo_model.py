@@ -178,7 +178,6 @@ def test_effective_augmentation_graph_and_off_identity(cache_cfg, tmp_path, enab
 
 def test_epoch_progress_preserves_shared_line_and_reports_stopping_state(tmp_path, monkeypatch, capsys):
     from vn_tsd.pipelines.yolo.trainer import KhoaDetectionTrainer
-    from vn_tsd.pipelines.yolo import trainer as module
     from vn_tsd.runtime.train_log import format_epoch_line
     trainer = object.__new__(KhoaDetectionTrainer)
     trainer.context = SimpleNamespace(main=True)
@@ -191,14 +190,11 @@ def test_epoch_progress_preserves_shared_line_and_reports_stopping_state(tmp_pat
     trainer.train_loader = SimpleNamespace(dataset=SimpleNamespace(mosaic_probability=0))
     trainer.args, trainer.run_dir = SimpleNamespace(patience=10), tmp_path
     trainer.tracking = SimpleNamespace(log=lambda row: None)
-    trainer.progress_started = 100.
-    monkeypatch.setattr(module.time, 'monotonic', lambda: 130.)
     trainer._write_epoch()
     text = capsys.readouterr().out
     expected = format_epoch_line(3, 5, 3., .5, trainer.last_coco['metrics'], .001)
-    assert text.count(expected) == 1
-    assert 'best_epoch=1 best_val_mAP50-95=0.400000 patience=2/10' in text
-    assert 'elapsed=30.0s ETA to configured 5 epochs at observed rate=20.0s' in text
+    assert text == expected + '\n'  # Only the shared train_log line; no extra progress format.
+    assert trainer.history[-1]['patience_count'] == 2  # Stopping state stays in history.json/W&B.
     trainer._write_epoch()  # Callback repeats must not produce duplicate lines.
     assert capsys.readouterr().out == ''
     trainer.context.main = False

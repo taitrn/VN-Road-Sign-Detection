@@ -344,8 +344,12 @@ def discover_runs(root):
 
 
 @reported("Post-training evaluation and handoff")
-def complete_run(pipeline, trained, cache, tracking=None, *, device=None):
-    """Evaluate a finished training attempt, write integrity records, then export."""
+def complete_run(pipeline, trained, cache, tracking=None, *, device=None, val_result=None):
+    """Evaluate a finished training attempt, write integrity records, then export.
+
+    `val_result` is the validation measurement of the selected epoch, already computed during
+    training; reusing it avoids scoring the same weights on val twice. Recovery passes None.
+    """
     from vn_tsd.pipelines.yolo.predict import PREDICTION_POLICY
     from vn_tsd.pipelines.yolo.train import provenance
     run, cfg = Path(pipeline.run_dir), pipeline.cfg
@@ -353,11 +357,18 @@ def complete_run(pipeline, trained, cache, tracking=None, *, device=None):
     if file_hash(checkpoint) != trained["checkpoint_sha256"] or content_hash(cfg) != trained["config_sha256"]:
         raise ValueError("Training completion no longer matches the checkpoint/configuration")
     use_cache_kw = True
-    try:
-        result = pipeline.evaluate("val", data_root=cache.root, device=device, cache=cache)
-    except TypeError:
-        use_cache_kw = False
-        result = pipeline.evaluate("val", data_root=cache.root, device=device)
+    if val_result is not None:
+        result = copy.deepcopy(val_result)
+        result.update(checkpoint_sha256=trained["checkpoint_sha256"],
+                      source=f"validation of selected epoch {trained['best_epoch']} during training")
+        save_json(result.pop("predictions"), run / "predictions_val.json")
+        save_json(result, run / "metrics_val.json")
+    else:
+        try:
+            result = pipeline.evaluate("val", data_root=cache.root, device=device, cache=cache)
+        except TypeError:
+            use_cache_kw = False
+            result = pipeline.evaluate("val", data_root=cache.root, device=device)
     metrics = dict(status="finalizing", pipeline="yolo26m", primary_metric="mAP50-95",
                    best_epoch=trained["best_epoch"], val=result["metrics"], extended=result["extended"],
                    lowest_ap_classes=result.get("lowest_ap_classes", []),

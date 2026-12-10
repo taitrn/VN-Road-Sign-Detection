@@ -27,8 +27,8 @@ def _has_explicit_entity(cfg) -> bool:
     return bool(runtime.get("wandb_entity") or os.environ.get("WANDB_ENTITY", "").strip())
 
 
-def tracking_preflight(cfg, *, timeout=15, resolve_entity=False):
-    """Authenticate a viewer query and optionally fall back to the API key's writable default entity."""
+def tracking_preflight(cfg, *, timeout=15, check_write=False):
+    """Authenticate a viewer query and optionally require write access to the team entity (no fallback)."""
     if os.environ.get("WANDB_MODE", "online") != "online":
         raise ValueError("Required W&B tracking cannot use offline/disabled mode")
     settings = tracking_settings(cfg)
@@ -48,7 +48,7 @@ def tracking_preflight(cfg, *, timeout=15, resolve_entity=False):
         viewer.get("entity") if isinstance(viewer, dict) else getattr(viewer, "entity", None)
     )
     if (
-        resolve_entity
+        check_write
         and not _has_explicit_entity(cfg)
         and isinstance(default_entity, str)
         and default_entity.strip()
@@ -69,9 +69,16 @@ def tracking_preflight(cfg, *, timeout=15, resolve_entity=False):
             except Exception:
                 writable = False
         if not writable:
-            settings["fallback_from_entity"] = settings["entity"]
-            settings["entity"] = default_entity.strip()
+            raise RuntimeError(f"W&B API key cannot write to entity '{settings['entity']}' project "
+                               f"'{settings['project']}'; join the team or use a team member's key")
     return settings
+
+
+def run_tags(cfg):
+    """The shared run name has no variant slot; tags keep refine/baseline runs filterable."""
+    refine = cfg.get("model", {}).get("refine", {}).get("enabled")
+    online = cfg.get("online_preprocess", {}).get("enabled")
+    return ["refine" if refine else "baseline", "online" if online else "offline"]
 
 
 _EPOCH_STEP_METRICS = ("train_loss", "val_loss", "lr", "val/*", "refine/*", "is_best", "patience_count")
@@ -87,7 +94,7 @@ class Tracking:
         if not self.main or not self.cfg["train"]["require_wandb"]:
             return
         try:
-            settings = tracking_preflight(self.cfg, resolve_entity=not _has_explicit_entity(self.cfg))
+            settings = tracking_preflight(self.cfg, check_write=not _has_explicit_entity(self.cfg))
         except TypeError:
             settings = tracking_preflight(self.cfg)
         import wandb
@@ -97,7 +104,7 @@ class Tracking:
             # Avoid inheriting a stale wandb-core service from a parent notebook/launcher process.
             os.environ.pop("WANDB_SERVICE", None)
             self.run = wandb.init(entity=settings["entity"], project=settings["project"],
-                                  name=self.cfg["train"]["run_name"], config=self.cfg,
+                                  name=self.cfg["train"]["run_name"], config=self.cfg, tags=run_tags(self.cfg),
                                   dir=str(self.run_dir), mode="online",
                                   settings=wandb.Settings(base_url=settings["base_url"], init_timeout=60))
             if self.run is None:
