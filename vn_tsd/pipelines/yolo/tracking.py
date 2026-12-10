@@ -144,6 +144,13 @@ class Tracking:
                         key = "refine/effective_rms" if stat == "effective_rms" else f"refine/alpha_{stat}"
                         payload[key] = alpha[stat]
             self.run.log(payload, step=row["epoch"])
+            if row["is_best"]:
+                # Summary of val/* is the last epoch; keep the selected epoch under separate keys.
+                best = {f"best_val/{key}": row[key] for key in ("mAP50-95", "mAP50", "mAP75", "AR100")
+                        if row.get(key) is not None}
+                best.update({f"best_val/{key}": value for key, value in (row.get("extended") or {}).items()
+                             if key in _SUMMARY_EXTENDED_KEYS and value is not None})
+                self.run.summary.update(dict(best, best_epoch=row["epoch"]))
 
     def log_evaluation(self, split, result):
         if self.run is not None:

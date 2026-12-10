@@ -131,4 +131,6 @@ def test_final_test_metrics_update_summary_without_bar_charts_or_gt_counts(cache
                   "n_gt_small": 635, "n_gt_medium": 185, "classes_with_gt": 52},
     ))
     assert logged == []
-    assert summary == {"test/mAP50-95": 0.4, "test/AP_small": 0.2}
+    best = {"best_epoch": 1, "best_val/mAP50-95": 0.35, "best_val/mAP50": 0.55, "best_val/mAP75": 0.40,
+            "best_val/AR100": 0.45, "best_val/AP_small": 0.25}  # Selected-epoch val, still no GT counts.
+    assert summary == dict(best, **{"test/mAP50-95": 0.4, "test/AP_small": 0.2})

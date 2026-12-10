@@ -34,7 +34,8 @@ def test_alpha_stats_and_epoch_telemetry_logging(tmp_path):
 
     logged_payloads = []
     tracking = Tracking({"train": {"require_wandb": False}}, tmp_path, True)
-    tracking.run = SimpleNamespace(log=lambda payload, step=None: logged_payloads.append((payload, step)))
+    tracking.run = SimpleNamespace(log=lambda payload, step=None: logged_payloads.append((payload, step)),
+                                   summary=SimpleNamespace(update=lambda values: None))
 
     trainer = object.__new__(KhoaDetectionTrainer)
     trainer.context = SimpleNamespace(main=True)

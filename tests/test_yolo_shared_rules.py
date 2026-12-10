@@ -109,3 +109,22 @@ def test_factorial_plan_three_full_seeds_then_online_on_pair(cache_cfg, tmp_path
     assert len(cohort["configurations"]) == 16
     with pytest.raises(ValueError, match="distinct pairs"):
         experiments.prepare_matrix(cache_cfg["data"]["root"], weights, seeds=(42,), pairs=[("yolo_refine_on", 7)])
+
+
+def test_wandb_summary_keeps_selected_epoch_validation():
+    from vn_tsd.pipelines.yolo.tracking import Tracking
+    logged, summary = [], {}
+    tracking = Tracking({"train": {"require_wandb": False}}, None, True)
+    tracking.run = SimpleNamespace(log=lambda payload, step=None: logged.append(step),
+                                   summary=SimpleNamespace(update=summary.update))
+
+    def row(epoch, score, best):
+        return dict(epoch=epoch, train_loss=1.0, val_loss=1.0, lr=1e-4, is_best=best, patience_count=0,
+                    **{"mAP50-95": score, "mAP50": score + .2, "mAP75": score, "AR100": score + .1},
+                    extended={"AP_small": score / 2, "mAP_medium": None})
+    tracking.log(row(1, .30, True))
+    tracking.log(row(2, .40, True))
+    tracking.log(row(3, .35, False))  # Later, worse epoch must not overwrite the selected one.
+    assert logged == [1, 2, 3]
+    assert summary == {"best_epoch": 2, "best_val/mAP50-95": .40, "best_val/mAP50": pytest.approx(.60),
+                       "best_val/mAP75": .40, "best_val/AR100": pytest.approx(.50), "best_val/AP_small": .20}
