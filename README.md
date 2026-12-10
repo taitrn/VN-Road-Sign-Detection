@@ -1,17 +1,26 @@
-﻿# VN-Road-Sign-Detection
+# VN-Road-Sign-Detection
 
-Vietnamese road-sign detection for CO3133 Deep Learning. The repository contains a working **YOLO26m** pipeline and a separate Faster R-CNN scaffold. Both consume the shared 640×640 offline cache with 52 zero-based classes.
+Vietnamese road-sign detection for CO3133 Deep Learning (VNTS, 52 classes), with a focus on **small signs**: about 76% of the test boxes are smaller than 32×32 px on the 640×640 input.
+
+- **Model contribution:** a residual P3 refinement branch for YOLO26m (`vn_tsd/pipelines/yolo/refine.py`): depthwise 3×3, pointwise bottleneck, BatchNorm, and a learned scale initialized at 0.05.
+- **Research question:** does refining the highest-resolution feature map improve small-sign AP (AP_small) at the same training budget, and does the effect survive Mosaic and geometric jitter?
+- **Design:** a paired 2×2 factorial (refinement × online augmentation) over shared seeds.
+- **References:** unmodified YOLO26m and Faster R-CNN ResNet-50 FPN, scored by the same pycocotools evaluator.
+- **Results:** [results/summary.md](results/summary.md), with every W&B run ID in [results/runs.csv](results/runs.csv).
+- **Reused code and results** are listed in [docs/REUSED_COMPONENTS.md](docs/REUSED_COMPONENTS.md).
 
 ## Organization
 
 - `vn_tsd/data/`: shared offline preprocessing, online flags, and read-only cache validation.
 - `vn_tsd/pipelines/yolo/`: training, optional P3 refinement, safe checkpoint loading, COCO evaluation, and prediction.
-- `vn_tsd/pipelines/faster_rcnn/`: the other team's torchvision pipeline.
+- `vn_tsd/pipelines/faster_rcnn/`: torchvision Faster R-CNN training and evaluation.
+- `vn_tsd/eval/`: the pycocotools evaluator shared by both pipelines, including AP by object size.
 - `configs/`: shared batches, class table, pipeline recipes, runtimes, and experiment overrides.
 - `tools/`: command-line entry points; `tests/`: pytest unit and integration tests.
-- `analysis/`, `demo/`, `notebooks/`: EDA, Streamlit interface, and reproducible workflows. Demo integration remains its owner's responsibility.
+- `analysis/`, `demo/`, `notebooks/`: EDA, optional Streamlit viewer, and reproducible workflows.
+- `results/`: collected metrics of every reported run.
 
-The offline team owns preprocessing and EDA; the YOLO and Faster R-CNN teams own their respective model/online code; the demo team owns presentation and scene geometry. Preserve shared class IDs and splits. Do not edit packaged submission copies when changing source.
+Preserve shared class IDs and splits.
 
 ## Shared training rules (both pipelines)
 
@@ -49,6 +58,22 @@ python -m pytest -q -m integration
 
 Integration tests train actual baseline/refinement models on tiny synthetic CPU fixtures and reload checkpoints in a new interpreter. They require detection dependencies but no pretrained download or W&B access. These are functional checks, not accuracy benchmarks. Real two-T4 DDP, AMP, W&B connectivity, and five-seed measurements require the target environment.
 
+## Data access
+
+The raw VNTS images and labels and the processed cache are on Kaggle:
+
+- raw + processed: `zero001206/vn-traffic-sign-detection-preprocessed-data`
+- processed only: `monoz259/dl-processed` (used by the notebooks; same files)
+
+```bash
+kaggle datasets download monoz259/dl-processed -p data --unzip    # -> data/processed
+# or rebuild the cache from the raw images (data/raw/images, data/raw/labels)
+python -m tools.run_preprocess --data-root data/raw
+python -m analysis.eda --data-root data/processed
+```
+
+Preprocessing letterboxes to 640, drops boxes whose shorter side is below 8 px **in all splits**, assigns whole dHash scene clusters to one split, and adds crops of minority classes to train only. Result: 2,660 / 438 / 371 images. Test scores therefore do not cover signs below 8 px.
+
 ## Dataset and experiment recipe
 
 Point `--data-root` at the **processed** cache containing `data.yaml`, `meta.json`, `images/{train,val,test}`, and matching `labels/` folders. Empty label files are valid negatives. Training checks all pairs, dimensions, boxes, class names, and cross-split byte duplicates. It copies the input into a writable `.dataset` beneath the run directory; framework cache writes never touch the source. Allow enough disk space for this copy.
@@ -75,7 +100,25 @@ python -m tools.run_train --pipeline yolo26m --runtime configs/runtime/cpu.yaml 
 
 This still processes the supplied dataset; integration fixtures are faster. Set `runtime_cfg.yolo_pretrained` in an override to use an already downloaded publisher checkpoint. Fine-tuned team weights are rejected as ablation initialization.
 
-Following `TEAM_CHECKLIST.md`, training automatically evaluates the validation-selected best checkpoint on test, logs the test metrics to the same W&B run, and then writes `run.zip`. The default comes from `configs/shared.yaml`. An explicit `eval.auto_eval_test: false` override can skip this step for a diagnostic run. Test scores never select checkpoints or control early stopping.
+Training automatically evaluates the validation-selected best checkpoint on test, logs the test metrics to the same W&B run, and then writes `run.zip`. The default comes from `configs/shared.yaml`. An explicit `eval.auto_eval_test: false` override can skip this step for a diagnostic run. Test scores never select checkpoints or control early stopping.
+
+### Faster R-CNN
+
+```bash
+torchrun --standalone --nproc_per_node=2 -m tools.run_train --pipeline faster_rcnn --runtime configs/runtime/kaggle.yaml --data-root /path/to/processed --run-dir outputs/faster_rcnn/s42
+python -m tools.run_eval --pipeline faster_rcnn --run-dir outputs/faster_rcnn/s42 --split test
+```
+
+It reports the same metrics through the same evaluator and the same score threshold (0.001), NMS IoU (0.5) and 100 detections per image as YOLO26m. The two `faster_rcnn_s42_ep20` runs on W&B predate this change and used a score threshold of 0.05.
+
+### Order of execution
+
+1. `02_preprocess_offline` (or download the processed cache), then `01_data_analysis`.
+2. `04_train_yolo26m` with `MODE = "factorial"`: the 16-run matrix, analysis and latency benchmark.
+3. `03_train_faster_rcnn`.
+4. `python -m tools.collect_results`.
+
+Checkpoints are not committed. Each Kaggle run exports `checkpoints/checkpoint_best.pt` inside `run.zip`.
 
 ## Evaluate, predict, and hand off
 
@@ -99,12 +142,11 @@ Cache identity and COCO interfaces follow the inspected MIT-licensed [IPCV refer
 ## Other tools
 
 ```bash
-python -m tools.run_preprocess --data-root /path/to/raw
-python -m analysis.eda --data-root /path/to/raw
-python -m streamlit run demo/app.py
+python -m tools.collect_results          # refresh results/ from W&B (read-only)
+python -m streamlit run demo/app.py      # optional viewer, needs .[demo]
 ```
 
-Faster R-CNN training/evaluation and demo checkpoint integration remain separate team work. Report measured results with seed, dataset/config hashes, stopping epoch, and software versions; do not claim gains from the CPU smoke tests.
+Report measured results with seed, dataset/config hashes, stopping epoch, and software versions; do not claim gains from the CPU smoke tests.
 
 ## License
 

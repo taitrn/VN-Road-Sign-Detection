@@ -72,7 +72,7 @@ def _git(path, *arguments):
 
 
 @reported("Source revision verification")
-def checkout_source(destination, *, url=REPOSITORY_URL, branch="yolo", commit=None, fetch_latest=False):
+def checkout_source(destination, *, url=REPOSITORY_URL, branch="main", commit=None, fetch_latest=False):
     """Clone a new checkout or select a cached revision without pulling or resetting.
 
     Fetch missing requested revisions only after verifying a clean, matching

@@ -32,7 +32,7 @@ def test_real_cpu_training_reload_eval_and_prediction(cache_cfg, tmp_path, refin
     if auto_test and not refine:
         cache_cfg["outputs"]["zip_after_train"] = True
         def verify_package_order(run_dir):
-            saved = json.loads((run_dir / "metrics.json").read_text())
+            saved = json.loads((run_dir / "metrics.json").read_text(encoding="utf-8"))
             assert saved["status"] == saved["test_status"] == "completed"
             assert (run_dir / "metrics_test.json").is_file()
             assert (run_dir / "predictions_test.json").is_file()
@@ -51,18 +51,18 @@ def test_real_cpu_training_reload_eval_and_prediction(cache_cfg, tmp_path, refin
     root = Path(cache_cfg["data"]["root"])
     before = {p: file_hash(p) for p in root.rglob("*") if p.is_file()}
     result = YOLOPipeline(cache_cfg, run).fit()
-    parity = json.loads((run / "logs/performance_parity.json").read_text())
+    parity = json.loads((run / "logs/performance_parity.json").read_text(encoding="utf-8"))
     assert parity["status"] == "passed"
     if single_pass:
         assert parity["detections"] > 0
-        timing = json.loads((run / "logs/timing_rank0_epoch1.json").read_text())
+        timing = json.loads((run / "logs/timing_rank0_epoch1.json").read_text(encoding="utf-8"))
         assert timing["epoch_wall_seconds"] > 0
     if refine:
-        runtime = json.loads((run / "logs/runtime_rank0.json").read_text())
+        runtime = json.loads((run / "logs/runtime_rank0.json").read_text(encoding="utf-8"))
         assert runtime["upstream"]["version"] == "8.4.202"
         assert runtime["nominal_accumulation"] == 1 and runtime["close_mosaic"] == 0
         assert runtime["effective_amp"] is False  # Actual CPU integration, not a GPU claim.
-        records = [json.loads(line) for line in (run / "logs/optimizer_rank0.jsonl").read_text().splitlines()]
+        records = [json.loads(line) for line in (run / "logs/optimizer_rank0.jsonl").read_text(encoding="utf-8").splitlines()]
         steps = [r for r in records if r["event"] == "optimizer"]
         assert len(steps) == 1 and steps[0]["actual_update"]
         assert steps[0]["unscaled"]["refinement_gate_gradients"]
@@ -75,7 +75,7 @@ def test_real_cpu_training_reload_eval_and_prediction(cache_cfg, tmp_path, refin
     assert not (run / "protocol.json").exists()
     assert len(packaged) == int(auto_test and not refine)
     assert before == {p: file_hash(p) for p in root.rglob("*") if p.is_file()}
-    history = json.loads((run / "history.json").read_text())
+    history = json.loads((run / "history.json").read_text(encoding="utf-8"))
     assert len(history) == 1 and history[0]["is_best"]
     assert history[0]["mosaic_active"] == refine
     checkpoint = run / "checkpoints/checkpoint_best.pt"
@@ -118,7 +118,7 @@ def test_real_cpu_training_reload_eval_and_prediction(cache_cfg, tmp_path, refin
     tested = YOLOPipeline(cache_cfg, run).evaluate("test", device="cpu")
     assert tested["split"] == "test" and file_hash(checkpoint) == checkpoint_hash
     if not refine:  # Refine runs went through recovery, which re-scores val from the file.
-        assert json.loads((run / "metrics_val.json").read_text())["source"].startswith("validation of selected epoch 1")
+        assert json.loads((run / "metrics_val.json").read_text(encoding="utf-8"))["source"].startswith("validation of selected epoch 1")
     # The reused selected-epoch val score must match a fresh score of the saved checkpoint file.
     rescored = YOLOPipeline(cache_cfg, run).evaluate("val", device="cpu")
     for key, value in result["val"].items():
@@ -174,7 +174,7 @@ def test_post_training_failure_retains_recoverable_stage(cache_cfg, tmp_path, mo
     with pytest.raises(RuntimeError, match=f"fixture {phase}"):
         YOLOPipeline(cache_cfg, run).fit()
     assert len(packed) == int(phase == "export")
-    assert json.loads((run / "failure.json").read_text())["status"] == "failed"
-    saved = json.loads((run / "metrics.json").read_text())
+    assert json.loads((run / "failure.json").read_text(encoding="utf-8"))["status"] == "failed"
+    saved = json.loads((run / "metrics.json").read_text(encoding="utf-8"))
     assert saved["status"] == saved["test_status"] == ("failed" if phase == "test" else "completed")
     assert (run / "completion.json").exists() == (phase == "export")

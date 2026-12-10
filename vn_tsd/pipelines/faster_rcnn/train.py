@@ -9,7 +9,8 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from vn_tsd.data.preprocess_online import describe_online_preprocess, resolve_online_preprocess
-from vn_tsd.eval.metrics import evaluate_torchvision, summarize
+from vn_tsd.eval.coco_eval import torchvision_coco_metrics
+from vn_tsd.eval.metrics import summarize
 from vn_tsd.pipelines.base import BasePipeline
 from vn_tsd.pipelines.faster_rcnn.model import NUM_FOREGROUND_CLASSES
 from vn_tsd.runtime.batch import per_rank_batch, world_size
@@ -770,8 +771,6 @@ class FasterRCNNPipeline(BasePipeline):
         import torch.distributed as dist
         from torch.nn.parallel import DistributedDataParallel as DDP
 
-        from vn_tsd.pipelines.faster_rcnn.model import NUM_MODEL_CLASSES
-
         raw_model = model.module if isinstance(model, DDP) else model
         amp_enabled = bool(use_amp) and device.type == "cuda"
         local_loss_sum = 0.0
@@ -846,12 +845,14 @@ class FasterRCNNPipeline(BasePipeline):
             all_preds = local_preds
             all_targets = local_targets
 
-        detailed = evaluate_torchvision(
-            predictions=all_preds,
-            targets=all_targets,
-            num_classes=NUM_MODEL_CLASSES,
-        )
-        return val_loss, detailed
+        # Same pycocotools evaluator as YOLO26m, including AP by object size.
+        scored = torchvision_coco_metrics(all_preds, all_targets, NUM_FOREGROUND_CLASSES)
+        return val_loss, {
+            **scored["metrics"],
+            "extended": scored["extended"],
+            "lowest_ap_classes": scored["lowest_ap_classes"],
+            "evaluator": scored["evaluator"],
+        }
 
     def evaluate(
         self,
@@ -916,7 +917,14 @@ class FasterRCNNPipeline(BasePipeline):
             "checkpoint": str(ckpt_file),
             "eval_loss": round(eval_loss, 6),
             **summary,
-            "per_class_AP50": detailed.get("per_class_AP50", {}),
+            "extended": detailed["extended"],
+            "lowest_ap_classes": detailed["lowest_ap_classes"],
+            "evaluator": detailed["evaluator"],
+            "postprocessing": {
+                "score_thresh": float(self.cfg.get("model", {}).get("box_score_thresh", 0.05)),
+                "nms_thresh": float(self.cfg.get("model", {}).get("box_nms_thresh", 0.5)),
+                "detections_per_img": int(self.cfg.get("model", {}).get("box_detections_per_img", 100)),
+            },
         }
         self.run_dir.mkdir(parents=True, exist_ok=True)
         (self.run_dir / f"eval_{target_split}.json").write_text(
@@ -1088,7 +1096,10 @@ class FasterRCNNPipeline(BasePipeline):
                 val_summary = summarize(detailed_val)
                 current_lr = float(optimizer.param_groups[0]["lr"])
 
-                primary_val = float(val_summary.get(primary_metric, val_summary["mAP50-95"]))
+                primary_raw = val_summary.get(primary_metric)
+                if primary_raw is None:
+                    raise ValueError(f"Validation metric {primary_metric!r} is unavailable")
+                primary_val = float(primary_raw)
                 is_best = primary_val > best_score
                 if is_best:
                     best_score = primary_val
@@ -1181,6 +1192,7 @@ class FasterRCNNPipeline(BasePipeline):
                         )
                         test_summary = summarize(test_res)
                         final_metrics["test"] = test_summary
+                        final_metrics["test_extended"] = test_res["extended"]
                         final_metrics.update(test_summary)
                         if wandb_run is not None:
                             wandb_run.log(
@@ -1189,6 +1201,12 @@ class FasterRCNNPipeline(BasePipeline):
                                     "test/mAP50": test_summary["mAP50"],
                                     "test/mAP75": test_summary["mAP75"],
                                     "test/AR100": test_summary["AR100"],
+                                    **{
+                                        f"test/{key}": value
+                                        for key, value in test_res["extended"].items()
+                                        if key in ("AP_small", "AR100_small", "mAP_medium", "mAP_large")
+                                        and value is not None
+                                    },
                                 }
                             )
 

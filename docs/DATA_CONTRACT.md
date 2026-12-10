@@ -13,7 +13,7 @@ DATA_ROOT/
 
 ## Processed layout (offline)
 
-TODO [Team analysis + preprocessing offline]: hiện thực layout này trong vn_tsd/data/preprocess_offline.py.
+Written by `python -m tools.run_preprocess --data-root <VNTS>`:
 
 ```
 data/processed/

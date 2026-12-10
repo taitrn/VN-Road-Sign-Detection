@@ -89,3 +89,34 @@ def coco_metrics(ground_truth: dict[str, Any], predictions: list[dict[str, Any]]
                               classes_with_gt=len({a["category_id"] for a in annotations})),
                 lowest_ap_classes=lowest_ap_classes,
                 evaluator=evaluator_metadata())
+
+
+def torchvision_coco_metrics(predictions: list[dict[str, Any]], targets: list[dict[str, Any]],
+                             num_foreground: int = 52, image_size: int = 640) -> dict[str, Any]:
+    """Score torchvision outputs (xyxy boxes, labels 1..K, 0 = background) with coco_metrics.
+
+    Areas are measured in the evaluated image space, so image_size only documents the canvas.
+    """
+    import numpy as np
+
+    images, annotations, rows = [], [], []
+    for target in targets:
+        image_id = int(target["image_id"])
+        images.append(dict(id=image_id, width=image_size, height=image_size))
+        for box, label in zip(np.asarray(target["boxes"], dtype=np.float64).reshape(-1, 4),
+                              np.asarray(target["labels"]).reshape(-1)):
+            x1, y1, x2, y2 = map(float, box)
+            annotations.append(dict(id=len(annotations) + 1, image_id=image_id, category_id=int(label) - 1,
+                                    bbox=[x1, y1, x2 - x1, y2 - y1], area=(x2 - x1) * (y2 - y1), iscrowd=0))
+    for prediction in predictions:
+        for box, score, label in zip(np.asarray(prediction["boxes"], dtype=np.float64).reshape(-1, 4),
+                                     np.asarray(prediction["scores"]).reshape(-1),
+                                     np.asarray(prediction["labels"]).reshape(-1)):
+            x1, y1, x2, y2 = map(float, box)
+            if x2 <= x1 or y2 <= y1:
+                continue  # A degenerate box cannot match any ground truth.
+            rows.append(dict(image_id=int(prediction["image_id"]), category_id=int(label) - 1,
+                             bbox=[x1, y1, x2 - x1, y2 - y1], score=float(score)))
+    truth = dict(info={}, images=images, annotations=annotations,
+                 categories=[dict(id=i, name=str(i)) for i in range(num_foreground)])
+    return coco_metrics(truth, rows)

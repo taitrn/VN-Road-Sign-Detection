@@ -104,7 +104,7 @@ def test_notebook_clean_compiles_and_uses_cli_helpers():
             compile(source, f"cell-{index}", "exec")
             sources.append(source)
     source = "\n".join(sources)
-    for expected in (yolo_source.REPOSITORY_URL, 'BRANCH = "yolo"', "checkout_source", "install_dependencies",
+    for expected in (yolo_source.REPOSITORY_URL, 'BRANCH = "main"', "checkout_source", "install_dependencies",
                      "KaggleWorkflow", "workflow.pretrained()", "workflow.tracking()", "workflow.execute()"):
         assert expected in source
     assert "git push" not in source and "torch.nn" not in source
@@ -115,7 +115,7 @@ def test_clean_checkout_fetches_missing_pin_without_replacing_dirty_files(tmp_pa
         return subprocess.check_output(['git','-C',str(path),*args], text=True, stderr=subprocess.STDOUT).strip()
     source, checkout = tmp_path/'upstream', tmp_path/'checkout'
     source.mkdir()
-    git(source,'init','-b','yolo')
+    git(source,'init','-b','main')
     git(source,'config','user.name','Fixture')
     git(source,'config','user.email','fixture@example.invalid')
     (source/'code.py').write_text('value = 1\n')
@@ -142,7 +142,7 @@ def test_missing_pin_never_falls_back_to_latest(tmp_path):
     source.mkdir()
     def git(*args):
         return subprocess.check_output(['git','-C',str(source),*args],text=True,stderr=subprocess.STDOUT).strip()
-    git('init','-b','yolo')
+    git('init','-b','main')
     (source/'code.py').write_text('fixture\n')
     git('add','code.py')
     git('-c','user.name=Fixture','-c','user.email=fixture@example.invalid','commit','-m','fixture')

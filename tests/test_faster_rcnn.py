@@ -327,3 +327,34 @@ def test_faster_rcnn_empty_label_and_hflip_online(tmp_path, monkeypatch):
     assert flipped_tgt["labels"].tolist() == [1]
     # Offline label file remains untouched
     assert (lbl_dir / "img_box.txt").read_text(encoding="utf-8") == raw_label
+
+
+def test_shared_coco_evaluator_matches_reference_implementation():
+    pytest.importorskip("pycocotools")
+    from vn_tsd.eval.coco_eval import torchvision_coco_metrics
+
+    rng = np.random.default_rng(0)
+    targets, predictions = [], []
+    for image_id in range(30):
+        n = int(rng.integers(0, 6))
+        xy = rng.uniform(0, 500, (n, 2))
+        wh = rng.uniform(9, 120, (n, 2))
+        boxes, labels = np.concatenate([xy, xy + wh], axis=1), rng.integers(1, 6, n)
+        targets.append({"image_id": image_id, "boxes": boxes.astype(np.float32), "labels": labels})
+        noisy = boxes + rng.normal(0, 4, boxes.shape)
+        extra = rng.uniform(0, 500, (3, 2))
+        all_boxes = np.concatenate([noisy, np.concatenate([extra, extra + 30], axis=1)])
+        wrong = np.where(rng.random(n) < 0.2, rng.integers(1, 6, n), labels)
+        predictions.append({
+            "image_id": image_id,
+            "boxes": all_boxes.astype(np.float32),
+            "scores": rng.random(n + 3).astype(np.float32),
+            "labels": np.concatenate([wrong, rng.integers(1, 6, 3)]),
+        })
+
+    reference = evaluate_torchvision(predictions, targets, num_classes=53)
+    shared = torchvision_coco_metrics(predictions, targets)
+    for key, value in shared["metrics"].items():
+        assert value == pytest.approx(reference[key], abs=2e-6), key
+    assert 0.0 < shared["metrics"]["mAP50-95"] < 1.0
+    assert shared["extended"]["AP_small"] is not None

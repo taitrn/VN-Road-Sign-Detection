@@ -11,7 +11,7 @@ model:
   trainable_backbone_layers: 5  # Full train một mạch (unfreeze toàn bộ 5 stage của ResNet-50)
   min_size: 640
   max_size: 640
-  box_score_thresh: 0.05
+  box_score_thresh: 0.001  # same evaluation threshold as YOLO26m
   box_nms_thresh: 0.5
   box_detections_per_img: 100
 
