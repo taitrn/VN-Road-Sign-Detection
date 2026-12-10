@@ -1,0 +1,11 @@
+# Functional verification only; never report this random-initialized run as a benchmark.
+model:
+  pretrained: false
+train:
+  epochs: 1
+  require_wandb: false
+  amp: false
+outputs:
+  zip_after_train: false
+online_preprocess:
+  enabled: false

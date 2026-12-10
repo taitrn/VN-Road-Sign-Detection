@@ -1,0 +1,154 @@
+"""Build the report's tables and figures from results/runs.csv (and the processed cache).
+
+    python -m tools.collect_results
+    python -m tools.report_assets --data-root data/processed
+"""
+from __future__ import annotations
+
+import argparse
+import csv
+import statistics
+import sys
+from pathlib import Path
+
+repo_root = Path(__file__).resolve().parents[1]
+if str(repo_root) not in sys.path:
+    sys.path.insert(0, str(repo_root))
+
+from tools.collect_results import paired_effects
+
+ROWS = (
+    ("faster_rcnn_co3057", "Faster R-CNN R50-FPN$^\\dagger$"),
+    ("yolo26m_co3057", "YOLO26m, tuned recipe$^\\dagger$"),
+    ("yolo26m_baseline_offline", "YOLO26m"),
+    ("yolo26m_refine_offline", "YOLO26m + P3 refine"),
+    ("yolo26m_baseline_online", "YOLO26m + aug."),
+    ("yolo26m_refine_online", "YOLO26m + aug. + P3 refine"),
+)
+PAIRED = (("val_mAP50-95", "Val mAP"), ("val_AP_small", "Val AP$_S$"),
+          ("test_mAP50-95", "Test mAP"), ("test_AP_small", "Test AP$_S$"))
+
+
+def load_rows(path: Path) -> list[dict]:
+    rows = []
+    with path.open(encoding="utf-8", newline="") as stream:
+        for row in csv.DictReader(stream):
+            row["seed"] = int(row["seed"])
+            for key in row:
+                if key.startswith(("val_", "test_")):
+                    row[key] = float(row[key]) if row[key] else None
+            rows.append(row)
+    return rows
+
+
+def _cell(values: list[float]) -> str:
+    if not values:
+        return "--"
+    if len(values) == 1:
+        return f"{100 * values[0]:.1f}"
+    return f"{100 * statistics.mean(values):.1f}$\\pm${100 * statistics.stdev(values):.1f}"
+
+
+def main_table(rows: list[dict]) -> str:
+    out = ["\\begin{tabular}{lcccccc}", "\\toprule", "Method & Seeds & mAP & AP$_{50}$ & AP$_{75}$ & AP$_S$ & AR$_{100}$ \\\\", "\\midrule"]
+    for group, label in ROWS:
+        done = list({r["seed"]: r for r in rows if r["group"] == group and r["test_mAP50-95"] is not None}.values())
+        cells = [_cell([r[f"test_{k}"] for r in done if r[f"test_{k}"] is not None])
+                 for k in ("mAP50-95", "mAP50", "mAP75", "AP_small", "AR100")]
+        out.append(f"{label} & {len(done)} & " + " & ".join(cells) + " \\\\")
+        if group == "yolo26m_co3057":
+            out.append("\\midrule")
+    return "\n".join(out + ["\\bottomrule", "\\end{tabular}", ""])
+
+
+def paired_table(rows: list[dict]) -> str:
+    seeds = (42, 7, 21, 123, 2026)
+    out = ["\\begin{tabular}{ll" + "c" * len(seeds) + "c}", "\\toprule",
+           "Aug. & Metric & " + " & ".join(f"s{s}" for s in seeds) + " & Mean \\\\", "\\midrule"]
+    for online, label in (("offline", "off"), ("online", "on")):
+        for metric, name in PAIRED:
+            effect = paired_effects(rows, metric, online)
+            cells = [f"{100 * effect[s]:+.1f}" if s in effect else "--" for s in seeds]
+            mean = f"{100 * statistics.mean(effect.values()):+.1f}" if effect else "--"
+            out.append(f"{label} & {name} & " + " & ".join(cells) + f" & {mean} \\\\")
+        if online == "offline":
+            out.append("\\midrule")
+    return "\n".join(out + ["\\bottomrule", "\\end{tabular}", ""])
+
+
+def paired_figure(rows: list[dict], path: Path) -> None:
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    by = {(r["group"], r["seed"]): r for r in rows}
+    fig, axes = plt.subplots(1, 2, figsize=(6.6, 2.5), sharey=True)
+    for ax, (metric, title) in zip(axes, (("val_AP_small", "Validation"), ("test_AP_small", "Test"))):
+        for online, color, label in (("offline", "#7a7a7a", "aug. off"), ("online", "#1f6fb4", "aug. on")):
+            for seed in (42, 7, 21, 123, 2026):
+                pair = [by.get((f"yolo26m_{arm}_{online}", seed)) for arm in ("baseline", "refine")]
+                if all(p and p[metric] is not None for p in pair):
+                    ax.plot([0, 1], [100 * p[metric] for p in pair], marker="o", ms=4, color=color, label=label)
+                    label = None
+        ax.set_xticks([0, 1], ["baseline", "+ P3 refine"])
+        ax.set_xlim(-0.25, 1.25)
+        ax.set_title(title, fontsize=9)
+        ax.grid(axis="y", alpha=0.3)
+        ax.spines[["top", "right"]].set_visible(False)
+    axes[0].set_ylabel("AP small (%)")
+    axes[1].legend(fontsize=7, frameon=False, loc="lower right")
+    fig.tight_layout()
+    fig.savefig(path)
+    plt.close(fig)
+
+
+def dataset_figure(data_root: str, path: Path) -> None:
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    from collections import Counter
+    from vn_tsd.data.dataset_contract import load_cache
+
+    cache = load_cache({"data": {"root": data_root, "class_table": "configs/classes.csv"}})
+    boxes = {split: [b for r in records for b in r["boxes"]] for split, records in cache.records.items()}
+    fig, (left, right) = plt.subplots(1, 2, figsize=(6.6, 2.4))
+    counts = Counter(b["class_id"] for b in boxes["train"])
+    left.bar(range(52), sorted((counts[i] for i in range(52)), reverse=True), color="#1f6fb4", width=0.9)
+    left.set_yscale("log")
+    left.set_xlabel("class rank")
+    left.set_ylabel("train boxes (log)")
+    bins = (("small\n$<32^2$", 0, 1024), ("medium", 1024, 9216), ("large\n$>96^2$", 9216, float("inf")))
+    for offset, (split, color) in zip((-0.27, 0, 0.27), (("train", "#1f6fb4"), ("val", "#e08a1e"), ("test", "#4a9a4a"))):
+        share = [100 * sum(lo <= b["area"] < hi for b in boxes[split]) / len(boxes[split]) for _, lo, hi in bins]
+        right.bar([i + offset for i in range(3)], share, width=0.26, color=color, label=split)
+    right.set_xticks(range(3), [name for name, _, _ in bins])
+    right.set_ylabel("boxes (%)")
+    right.legend(fontsize=7, frameon=False)
+    for ax in (left, right):
+        ax.spines[["top", "right"]].set_visible(False)
+    fig.tight_layout()
+    fig.savefig(path)
+    plt.close(fig)
+
+
+def main(argv=None) -> None:
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--runs", default="results/runs.csv")
+    p.add_argument("--output", default="report/generated")
+    p.add_argument("--data-root", default=None, help="Processed cache; needed only for the dataset figure")
+    args = p.parse_args(argv)
+    rows, output = load_rows(Path(args.runs)), Path(args.output)
+    output.mkdir(parents=True, exist_ok=True)
+    (output / "table_main.tex").write_text(main_table(rows), encoding="utf-8", newline="\n")
+    (output / "table_paired.tex").write_text(paired_table(rows), encoding="utf-8", newline="\n")
+    paired_figure(rows, output / "paired_ap_small.pdf")
+    if args.data_root:
+        dataset_figure(args.data_root, output / "dataset.pdf")
+    missing = [f"{arm}/{aug}/s{seed}" for aug, seeds in (("offline", (42, 7, 21)), ("online", (42, 7, 21, 123, 2026)))
+               for arm in ("baseline", "refine") for seed in seeds
+               if not any(r["group"] == f"yolo26m_{arm}_{aug}" and r["seed"] == seed for r in rows)]
+    print("written:", output, "| planned runs still missing:", ", ".join(missing) or "none")
+
+
+if __name__ == "__main__":
+    main()

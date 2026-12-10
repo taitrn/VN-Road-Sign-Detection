@@ -5,6 +5,8 @@ This file only resolves config and the --online / --no-online switch.
 """
 from __future__ import annotations
 import argparse
+import hashlib
+import os
 import sys
 from pathlib import Path
 from typing import Any
@@ -13,20 +15,10 @@ repo_root = Path(__file__).resolve().parents[1]
 if str(repo_root) not in sys.path:
     sys.path.insert(0, str(repo_root))
 
-from vn_tsd.config.resolve import resolve_config
+from vn_tsd.config.resolve import deep_merge, resolve_config
 from vn_tsd.runtime.run_dir import make_run_dir, with_run_hash
 from vn_tsd.utils.io import load_yaml
 from vn_tsd.utils.seed import set_seed
-
-
-def _merge(a: dict, b: dict) -> dict:
-    out = dict(a)
-    for key, value in b.items():
-        if isinstance(value, dict) and isinstance(out.get(key), dict):
-            out[key] = _merge(out[key], value)
-        else:
-            out[key] = value
-    return out
 
 
 def main(argv=None) -> None:
@@ -53,10 +45,7 @@ def main(argv=None) -> None:
         cli.setdefault("online_preprocess", {})["enabled"] = True
     if args.no_online:
         cli.setdefault("online_preprocess", {})["enabled"] = False
-    run_name = with_run_hash(args.run_name) if args.run_name else None
-    if run_name:
-        cli.setdefault("train", {})["run_name"] = run_name
-    overrides = _merge(overrides, cli)
+    overrides = deep_merge(overrides, cli)
 
     pipe_yaml = args.config or f"configs/pipelines/{args.pipeline}.yaml"
     cfg = resolve_config(
@@ -65,6 +54,22 @@ def main(argv=None) -> None:
         runtime_yaml=args.runtime,
         overrides=overrides or None,
     )
+    world = int(os.environ.get("WORLD_SIZE", "1"))
+    if world > 1 and not args.run_dir:
+        p.error("torchrun requires --run-dir shared by every rank")
+    base_name = args.run_name
+    if base_name is None:
+        # Shared template {pipeline}_s{seed}_ep{epochs}_bs{batch_size}[_online]_{hash8}; variants go to W&B tags.
+        online = "_online" if cfg.get("online_preprocess", {}).get("enabled") else ""
+        base_name = f"{args.pipeline}_s{cfg['seed']}_ep{cfg['train']['epochs']}_bs{cfg['train']['batch_size']}{online}"
+    if world > 1:
+        launch_id = os.environ.get("TORCHELASTIC_RUN_ID")
+        if not launch_id:
+            p.error("Distributed naming requires TORCHELASTIC_RUN_ID (launch with torchrun)")
+        run_name = f"{base_name}_{hashlib.sha256(launch_id.encode()).hexdigest()[:8]}"
+    else:
+        run_name = with_run_hash(base_name)
+    cfg.setdefault("train", {})["run_name"] = run_name
     set_seed(int(cfg.get("seed", 42)))
     if args.run_dir:
         run_dir = Path(args.run_dir)
@@ -78,8 +83,9 @@ def main(argv=None) -> None:
     else:
         from vn_tsd.pipelines.yolo.train import YOLOPipeline as P
     metrics = P(cfg, run_dir).fit()
-    print("run_dir:", run_dir)
-    print("metrics:", metrics)
+    if int(os.environ.get("RANK", "0")) == 0:
+        print("run_dir:", run_dir)
+        print("metrics:", metrics)
 
 if __name__ == "__main__":
     main()

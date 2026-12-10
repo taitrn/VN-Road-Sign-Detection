@@ -1,0 +1,13 @@
+\begin{tabular}{lcccccc}
+\toprule
+Method & Seeds & mAP & AP$_{50}$ & AP$_{75}$ & AP$_S$ & AR$_{100}$ \\
+\midrule
+Faster R-CNN R50-FPN$^\dagger$ & 5 & 53.3$\pm$2.1 & 72.1$\pm$1.5 & 66.0$\pm$3.4 & 52.5$\pm$2.6 & 67.0$\pm$1.9 \\
+YOLO26m, tuned recipe$^\dagger$ & 5 & 63.0$\pm$1.7 & 79.1$\pm$1.8 & 75.8$\pm$1.9 & -- & 68.9$\pm$1.6 \\
+\midrule
+YOLO26m & 3 & 55.8$\pm$1.5 & 72.0$\pm$0.9 & 67.6$\pm$1.4 & 51.2$\pm$3.0 & 62.4$\pm$2.4 \\
+YOLO26m + P3 refine & 2 & 56.5$\pm$1.2 & 73.9$\pm$1.7 & 69.2$\pm$3.0 & 53.9$\pm$0.6 & 61.7$\pm$2.0 \\
+YOLO26m + aug. & 3 & 65.4$\pm$1.1 & 82.7$\pm$1.1 & 79.1$\pm$0.9 & 61.6$\pm$2.6 & 71.4$\pm$1.2 \\
+YOLO26m + aug. + P3 refine & 2 & 66.3$\pm$0.7 & 83.4$\pm$0.7 & 80.0$\pm$0.8 & 63.7$\pm$0.0 & 71.5$\pm$0.5 \\
+\bottomrule
+\end{tabular}

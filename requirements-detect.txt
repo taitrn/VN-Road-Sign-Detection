@@ -1,4 +1,6 @@
 -r requirements.txt
 torch>=2.1
 torchvision>=0.16
-ultralytics>=8.3
+ultralytics==8.4.202
+pycocotools==2.0.11
+wandb>=0.19

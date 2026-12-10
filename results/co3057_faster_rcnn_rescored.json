@@ -1,0 +1,131 @@
+{
+  "description": "CO3057 Faster R-CNN test predictions re-scored with tools/score_predictions.py; no retraining",
+  "source": "saved predictions_test.json of the original Kaggle runs",
+  "seeds": {
+    "42": {
+      "metrics": {
+        "mAP50-95": 0.5519156072333284,
+        "mAP50": 0.7404013383935931,
+        "mAP75": 0.6855859694639298,
+        "AR100": 0.6610998364267896
+      },
+      "extended": {
+        "AP_small": 0.5517628262510715,
+        "AR100_small": 0.648541778086519,
+        "mAP_small": 0.5517628262510715,
+        "mAP_medium": 0.6102337513376762,
+        "mAP_large": 0.7520627062706271,
+        "AR100_medium": 0.6757781299160609,
+        "AR100_large": 0.7555555555555554,
+        "n_gt_small": 632,
+        "n_gt_medium": 187,
+        "n_gt_large": 10,
+        "classes_with_small_gt": 33,
+        "classes_with_gt": 38
+      },
+      "predictions_sha256": "96c286c4501db42086a5cb23184926d5c4b62ae927c253d398376dd241b48027",
+      "detections": 30842,
+      "split_sha256": "3e02b6face375fcbcf441455970e515a4c5350e1638bd76c01ee6d7d62c6d7bb"
+    },
+    "7": {
+      "metrics": {
+        "mAP50-95": 0.5457240532111886,
+        "mAP50": 0.7238744930046539,
+        "mAP75": 0.6853966698976975,
+        "AR100": 0.6904697220991379
+      },
+      "extended": {
+        "AP_small": 0.5321597158367086,
+        "AR100_small": 0.654461496460404,
+        "mAP_small": 0.5321597158367086,
+        "mAP_medium": 0.6435746314912135,
+        "mAP_large": 0.7325495049504951,
+        "AR100_medium": 0.7373456428628842,
+        "AR100_large": 0.7972222222222223,
+        "n_gt_small": 632,
+        "n_gt_medium": 187,
+        "n_gt_large": 10,
+        "classes_with_small_gt": 33,
+        "classes_with_gt": 38
+      },
+      "predictions_sha256": "93587aed99ac39eabf696577832b94b87d61addbc9969bc954eeb646b8a8ebd2",
+      "detections": 30520,
+      "split_sha256": "3e02b6face375fcbcf441455970e515a4c5350e1638bd76c01ee6d7d62c6d7bb"
+    },
+    "21": {
+      "metrics": {
+        "mAP50-95": 0.49850039479110553,
+        "mAP50": 0.7040401516984894,
+        "mAP75": 0.6037850416564274,
+        "AR100": 0.6490164477250073
+      },
+      "extended": {
+        "AP_small": 0.4963734922155365,
+        "AR100_small": 0.6234798002846239,
+        "mAP_small": 0.4963734922155365,
+        "mAP_medium": 0.5765061572678937,
+        "mAP_large": 0.7632425742574257,
+        "AR100_medium": 0.6781825358549497,
+        "AR100_large": 0.8361111111111111,
+        "n_gt_small": 632,
+        "n_gt_medium": 187,
+        "n_gt_large": 10,
+        "classes_with_small_gt": 33,
+        "classes_with_gt": 38
+      },
+      "predictions_sha256": "8fc4dacf472ef297d4887d64648d17c7ba25ab6ceaa9306a1d8323bfa465ace7",
+      "detections": 28938,
+      "split_sha256": "3e02b6face375fcbcf441455970e515a4c5350e1638bd76c01ee6d7d62c6d7bb"
+    },
+    "123": {
+      "metrics": {
+        "mAP50-95": 0.5423403650593702,
+        "mAP50": 0.729431901619455,
+        "mAP75": 0.6679618622210346,
+        "AR100": 0.6910806869442288
+      },
+      "extended": {
+        "AP_small": 0.5458051988602498,
+        "AR100_small": 0.6632000892200661,
+        "mAP_small": 0.5458051988602498,
+        "mAP_medium": 0.6235283067729513,
+        "mAP_large": 0.716996699669967,
+        "AR100_medium": 0.7373948465327775,
+        "AR100_large": 0.75,
+        "n_gt_small": 632,
+        "n_gt_medium": 187,
+        "n_gt_large": 10,
+        "classes_with_small_gt": 33,
+        "classes_with_gt": 38
+      },
+      "predictions_sha256": "c765eac7297f05192ce2304e54396e2d2b5d93d111bc40bb55670277e9ce64b4",
+      "detections": 30699,
+      "split_sha256": "3e02b6face375fcbcf441455970e515a4c5350e1638bd76c01ee6d7d62c6d7bb"
+    },
+    "2026": {
+      "metrics": {
+        "mAP50-95": 0.5259527145000031,
+        "mAP50": 0.7085432461076204,
+        "mAP75": 0.6560255534901744,
+        "AR100": 0.6582958469901159
+      },
+      "extended": {
+        "AP_small": 0.4998763735745588,
+        "AR100_small": 0.620310995765429,
+        "mAP_small": 0.4998763735745588,
+        "mAP_medium": 0.6533920338311805,
+        "mAP_large": 0.8236248624862486,
+        "AR100_medium": 0.7251879729465937,
+        "AR100_large": 0.8722222222222222,
+        "n_gt_small": 632,
+        "n_gt_medium": 187,
+        "n_gt_large": 10,
+        "classes_with_small_gt": 33,
+        "classes_with_gt": 38
+      },
+      "predictions_sha256": "cf6f05e8cef2ce00d634584054d0e10d4adb47d6db9e0480708d64006f625739",
+      "detections": 33206,
+      "split_sha256": "3e02b6face375fcbcf441455970e515a4c5350e1638bd76c01ee6d7d62c6d7bb"
+    }
+  }
+}

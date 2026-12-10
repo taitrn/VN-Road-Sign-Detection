@@ -5,19 +5,28 @@ pipeline: faster_rcnn
 inherits: configs/shared.yaml
 
 model:
-  family: faster_rcnn
+  arch: fasterrcnn_resnet50_fpn
   backbone: resnet50
   pretrained: true
-  # Team Faster R-CNN: 52 is the dataset. Box predictor must be 53 (plus background).
-  # DataLoader must use per_rank_batch so the shared total is not applied on every GPU.
-  num_classes: 52
+  trainable_backbone_layers: 5  # Full train một mạch (unfreeze toàn bộ 5 stage của ResNet-50)
+  min_size: 640
+  max_size: 640
+  box_score_thresh: 0.001  # same evaluation threshold as YOLO26m
+  box_nms_thresh: 0.5
+  box_detections_per_img: 100
 
 train:
   epochs: 20
+  primary_metric: mAP50-95
+  optimizer: sgd
   lr: 0.005
   momentum: 0.9
   weight_decay: 0.0005
-  primary_metric: mAP50-95
+  warmup_epochs: 1.0
+  warmup_start_factor: 0.001
+  min_lr: 0.00001
+  clip_grad_norm: 5.0
+  amp: true
 
 online_preprocess:
   enabled: false
@@ -28,3 +37,5 @@ online_preprocess:
   mosaic: false
   mixup: false
   jitter: 0.1
+  mosaic_prob: 0.5
+  mixup_prob: 0.3

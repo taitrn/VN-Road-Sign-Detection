@@ -36,10 +36,15 @@ preprocess:
   # Offline cache is the shared finetune set. Includes letterbox and
   # augmentation that does not mirror sign classes.
   hflip: false
+  # Extra crops of minority classes, train split only.
+  augment_minority: true
+  minority_target_boxes: adaptive
 
 split:
-  use_provided_splits: true
   ratios: { train: 0.7, val: 0.15, test: 0.15 }
+  # Scene clusters: 1024-bit dHash, images within this Hamming distance stay in one split.
+  hash_size: 32
+  hamming_threshold: 380
 
 # One total for both pipelines. Size it to fill the 2 Kaggle T4s.
 # Do not give each pipeline its own train or eval batch.

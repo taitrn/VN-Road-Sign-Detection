@@ -10,6 +10,7 @@ import logging
 from typing import Any, Iterable
 
 from tqdm import tqdm
+from vn_tsd.eval.metrics import summarize
 
 log = logging.getLogger(__name__)
 
@@ -52,8 +53,8 @@ def history_row(
         "val_loss": round(float(val_loss), 5),
         "lr": float(lr),
     }
-    for key in METRIC_KEYS:
-        row[key] = round(float(metrics.get(key, 0.0)), 5)
+    for key, value in summarize(metrics).items():
+        row[key] = round(value, 5) if value is not None else None
     return row
 
 
@@ -74,11 +75,14 @@ def format_epoch_line(
         f"train_loss: {float(train_loss):.4f}",
         f"val_loss: {float(val_loss):.4f}",
     ]
-    for key in METRIC_KEYS:
-        parts.append(f"{key}: {float(metrics.get(key, 0.0)):.4f}")
+    for key, value in summarize(metrics).items():
+        display = "N/A" if value is None else f"{value:.4f}"
+        parts.append(f"{key}: {display}")
     line = " | ".join(parts) + f" | lr: {float(lr):.2e}"
     if is_best:
-        score = float(metrics.get(primary, 0.0))
+        if metrics.get(primary) is None:
+            raise ValueError("A best checkpoint requires an available primary metric")
+        score = float(metrics[primary])
         line += f" -> [BEST VAL {primary}: {score:.4f}]"
     return line
 

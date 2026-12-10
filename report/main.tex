@@ -1,0 +1,258 @@
+% Springer LNCS. Do not change margins or font sizes.
+% Tables and plots in generated/ come from: python -m tools.report_assets
+% Red \pending{...} notes must be resolved before submission.
+\documentclass[runningheads]{llncs}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{graphicx,booktabs,amsmath,amssymb,xcolor,tikz,hyperref}
+\usetikzlibrary{arrows.meta,positioning}
+\renewcommand\UrlFont{\color{blue}\rmfamily}
+\newcommand{\pending}[1]{\textcolor{red}{[#1]}}
+\begin{document}
+
+\title{Lightweight P3 Refinement for Small Road-Sign Detection in Vietnamese Traffic Scenes}
+\titlerunning{P3 Refinement for Small Road-Sign Detection}
+\author{Tran Anh Tai \and \pending{other members}}
+\authorrunning{Tran Anh Tai et al.}
+\institute{Ho Chi Minh City University of Technology, VNU-HCM, Vietnam\\
+CO3133 -- Deep Learning and Applications}
+\maketitle
+
+\begin{abstract}
+Road signs seen from a moving vehicle are mostly small: on our Vietnamese benchmark, 76\% of the test boxes cover less
+than $32\times32$ pixels of a $640\times640$ input. We ask whether a very small change to the highest-resolution feature
+map of a modern one-stage detector improves these cases. We add a residual refinement branch, gated by a learned scale,
+to the stride-8 (P3) neck output of YOLO26m. It adds 36{,}225 parameters (0.17\%) and about 0.5~GFLOPs (0.6\%).
+A paired $2\times2$ factorial design crosses refinement with online augmentation over shared random seeds, so that the
+effect of the branch is separated from that of Mosaic and geometric jitter. All models use the same leakage-checked
+split and the same COCO evaluator. \pending{Final sentence with the AP$_S$ effect once all 16 runs are complete.}
+\keywords{Object detection \and Traffic signs \and Small objects \and YOLO.}
+\end{abstract}
+
+\section{Introduction}
+Detecting traffic signs supports driver assistance and traffic-scene analysis. It requires both localizing a sign and
+recognizing its class. In practice signs vary in size, viewing angle, illumination and occlusion, and many classes share
+the same shape and color. Errors concentrate on distant signs: in our earlier study of the same data~\cite{co3057}, signs
+smaller than about $20\times20$ pixels were the main source of missed detections for both Faster R-CNN and YOLO26m.
+
+Common remedies raise the input resolution, slice the image at inference time~\cite{sahi}, or add a stride-4 detection
+level. They help but increase computation substantially. We study the opposite end of this trade-off and ask:
+
+\begin{quote}
+\emph{At the same training budget, does refining only the P3 feature map improve small-sign AP, and does the effect
+survive strong online augmentation?}
+\end{quote}
+
+\noindent\textbf{Hypothesis.} Refinement increases AP$_S$ over unmodified YOLO26m for the same seed, data, schedule and
+augmentation setting, at under 1\% additional parameters and computation.
+
+\noindent\textbf{Contributions.}
+\begin{itemize}
+\item A residual P3 refinement branch for YOLO26m, placed so that it feeds both the small-object head and the bottom-up
+path, and initialized close to identity so that pretrained weights remain useful.
+\item A paired $2\times2$ factorial evaluation (refinement $\times$ online augmentation) that reports per-seed effects on
+validation and test data, not only averages.
+\item A reproducible pipeline for 52 Vietnamese sign classes, with scene-level split isolation, one shared evaluator and
+traceable run records.
+\end{itemize}
+
+\section{Related Work}
+\textbf{Detectors.} Faster R-CNN~\cite{fasterrcnn} proposes regions and then classifies and refines each one; with a
+feature pyramid~\cite{fpn} and RoI Align~\cite{maskrcnn} it remains a strong two-stage reference. YOLO~\cite{yolo}
+predicts boxes and classes in a single pass. Recent Ultralytics versions use a C2f/C3k2-style backbone, a PAN-FPN neck and
+decoupled anchor-free heads on P3--P5~\cite{yoloreview}; YOLO26~\cite{yolo26} adds changes to label assignment and loss
+balancing that target small objects.
+
+\textbf{Small objects and traffic signs.} Feature pyramids exist largely because deep, coarse maps lose small
+objects~\cite{fpn}. Other approaches oversample and paste small instances~\cite{smallaug} or run the detector on image
+slices~\cite{sahi}. Zhu et al.~\cite{tt100k} showed how strongly sign size limits detection in street scenes. Mosaic
+augmentation~\cite{yolov4} also increases the number of small training objects, which is why we treat augmentation as a
+separate factor.
+
+\textbf{Residual refinement.} Our branch combines known parts: depthwise-separable convolution~\cite{mobilenet} in a
+residual form~\cite{resnet} with a small learned scale, as in LayerScale~\cite{layerscale}. We do not claim these
+components as new. The contribution is their placement at P3 in YOLO26m and the controlled measurement of their effect on
+small signs.
+
+\section{Proposed Method}
+\subsection{Where to refine}
+YOLO26m predicts from three neck outputs with strides 8, 16 and 32. A $16\times16$ sign covers only $2\times2$ cells at
+stride 8 and less than one cell at stride 32, so P3 carries most of the evidence for small signs. We refine the output
+$F\in\mathbb{R}^{256\times80\times80}$ of the last P3 neck block (node 16). As Fig.~\ref{fig:arch} shows, the refined map
+feeds the P3 head and, through the bottom-up path, the P4 and P5 heads.
+
+\begin{figure}[t]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[font=\small,>=Latex,box/.style={draw,rounded corners=2pt,minimum height=7mm,align=center,fill=blue!6},
+ref/.style={draw,rounded corners=2pt,minimum height=7mm,align=center,fill=orange!25,thick}]
+\node[box] (bb) {Backbone};
+\node[box,right=7mm of bb] (td) {Top-down\\neck};
+\node[box,right=7mm of td] (p3) {P3 block\\(node 16)};
+\node[ref,right=8mm of p3] (r) {P3\\refinement};
+\node[box,right=10mm of r] (h3) {Detect P3};
+\node[box,below=8mm of r] (bu) {Bottom-up\\path};
+\node[box,right=10mm of bu] (h45) {Detect P4, P5};
+\draw[->] (bb)--(td); \draw[->] (td)--(p3); \draw[->] (p3)--(r); \draw[->] (r)--(h3);
+\draw[->] (r)--(bu); \draw[->] (bu)--(h45);
+\end{tikzpicture}}\\[3mm]
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[font=\small,>=Latex,box/.style={draw,rounded corners=2pt,minimum height=7mm,align=center,fill=orange!12}]
+\node (f) {$F$};
+\node[box,right=8mm of f] (dw) {DWConv $3\times3$\\BN, SiLU};
+\node[box,right=6mm of dw] (pw1) {Conv $1\times1$, $256\to64$\\BN, SiLU};
+\node[box,right=6mm of pw1] (pw2) {Conv $1\times1$, $64\to256$\\BN};
+\node[circle,draw,right=7mm of pw2,inner sep=1.5pt] (m) {$\times\alpha$};
+\node[circle,draw,right=7mm of m,inner sep=1.5pt] (a) {$+$};
+\node[right=7mm of a] (o) {$F'$};
+\draw[->] (f)--(dw); \draw[->] (dw)--(pw1); \draw[->] (pw1)--(pw2); \draw[->] (pw2)--(m); \draw[->] (m)--(a); \draw[->] (a)--(o);
+\draw[->] ([xshift=2mm]f.east) -- ++(0,-9mm) -| (a);
+\end{tikzpicture}}
+\caption{Top: YOLO26m with the added P3 refinement (orange). Bottom: the refinement branch.}
+\label{fig:arch}
+\end{figure}
+
+\subsection{Refinement branch}
+The refined feature is
+\begin{equation}
+F' = F + \alpha\,\mathcal{B}(F),\qquad
+\mathcal{B}=\mathrm{BN}\circ W_{64\to256}\circ\sigma\circ\mathrm{BN}\circ W_{256\to64}\circ\sigma\circ\mathrm{BN}\circ D_{3\times3},
+\label{eq:refine}
+\end{equation}
+where $D_{3\times3}$ is a depthwise convolution, $W$ are pointwise convolutions, $\sigma$ is SiLU and $\alpha$ is a learned
+scalar. The depthwise layer adds local spatial context, and the bottleneck mixes channels at low cost. We initialize
+$\alpha=0.05$: the network starts near its pretrained behavior, while the branch still receives gradient. The
+branch has 36{,}225 parameters; with 52 classes the model grows from 21.85M to 21.89M parameters and from 75.4 to 75.9
+GFLOPs at $640\times640$.
+
+\subsection{Training objective}
+The YOLO26m loss is unchanged. Keeping the loss, label assignment, head and schedule fixed means that any paired
+difference comes from the branch and not from a different objective.
+
+\section{Experimental Setup}
+\subsection{Dataset}
+The Vietnamese Traffic Signs (VNTS) data contain 3{,}216 images with 8{,}334 boxes in 52 classes defined by the national
+standard QCVN 41:2019~\cite{qcvn}, taken from dashboard and street video at $960\times540$, $1920\times1080$ and
+$540\times960$ pixels. \pending{Dataset source URL, collection details and licence.} Twenty-five images contain no sign and are
+kept as negatives. The classes are highly imbalanced: the most frequent has 1{,}071 boxes, the rarest 3, and 13 classes
+have fewer than 30 (Fig.~\ref{fig:data}).
+
+\textbf{Preprocessing} follows~\cite{co3057}: (1) boxes whose shorter side is below 8 pixels at the 640 scale are removed
+(811 boxes); (2) images are clustered by a 1024-bit difference hash with Hamming distance at most 380, which yields 314
+scene clusters; (3) whole clusters are assigned to train, validation or test, with all 52 classes present in train;
+(4) 253 crops of 37 minority classes are added to train only; (5) images are letterboxed to $640\times640$; (6) hashes are
+recomputed, and remaining near-duplicates are moved out of the evaluation splits. The result is 2{,}660 training, 438 validation and 371
+test images (5{,}743, 1{,}204 and 829 boxes).
+
+\textbf{Leakage prevention.} Frames from one video are strongly correlated, so a random image-level split would leak scenes. After step 6 no
+pair of images across splits falls within the hash threshold. Pixels are only divided by 255, and no statistic is
+fitted on validation or test data.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{generated/dataset.pdf}
+\caption{Processed data. Left: training boxes per class, sorted by frequency. Right: share of COCO size groups in each split.}
+\label{fig:data}
+\end{figure}
+
+\subsection{Protocol}
+Table~\ref{tab:protocol} lists the training settings. All YOLO26m runs start from the published COCO weights and fine-tune
+every layer. Online augmentation consists of Mosaic (disabled in the last 10 epochs) and up to 10\% scale and translation jitter.
+Horizontal flipping is never used, because several classes are mirror images with opposite meanings.
+
+\begin{table}[t]
+\caption{Training protocol of the factorial experiment.}
+\label{tab:protocol}
+\centering
+\begin{tabular}{ll}
+\toprule
+Optimizer & AdamW, learning rate $2\times10^{-4}$, weight decay $5\times10^{-4}$ \\
+Schedule & 3 warm-up epochs, cosine decay, at most 50 epochs \\
+Batch, precision & 8 in total on two Tesla T4 GPUs, mixed precision \\
+Model selection & best validation mAP, early stopping after 10 epochs \\
+Seeds & 42, 7, 21 for all four cells; also 123, 2026 with augmentation \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{Experiment matrix.} (Q1) \emph{Does refinement help?} Refine vs.\ baseline, paired by seed. (Q2) \emph{Does the
+effect depend on augmentation?} The same comparison with augmentation on and off; this is also the ablation of the two
+components. (Q3) \emph{How does the detector compare with other methods?} Faster R-CNN and a separately tuned YOLO26m.
+(Q4) \emph{What does it cost?} Parameters, GFLOPs and latency.
+
+\textbf{Reference results.} For Q3 we reuse, without retraining, the five-seed test results of our earlier course
+project~\cite{co3057}. File hashes confirm that the images, labels and splits are identical. Those models used a different
+recipe (batch 24, at most 100 epochs; Faster R-CNN with a tuned SGD schedule and an MLP box head). They
+are therefore references, not controlled comparisons, and are marked $\dagger$.
+
+\subsection{Metrics}
+We report COCO metrics~\cite{coco}, where higher is better: mAP (mean AP over IoU 0.50--0.95), AP$_{50}$, AP$_{75}$, AR$_{100}$, and our
+primary metric \textbf{AP$_S$}, the AP on boxes below $32^2$ pixels. All methods use one
+pycocotools evaluator, with score threshold 0.001, NMS IoU 0.5 and at most 100 detections per image. AP weights all classes equally, so
+classes with few test boxes add variance, and it does not separate localization errors from classification errors.
+Only 38 of the 52 classes occur in the test split; the others are not measured.
+
+\section{Results and Analysis}
+\begin{table}[t]
+\caption{Test results in \%, mean $\pm$ sample standard deviation over seeds. $\dagger$: reused from~\cite{co3057}, other training
+recipe; AP$_S$ of Faster R-CNN was computed from its saved predictions, and YOLO26m predictions were not available.}
+\label{tab:main}
+\centering
+\setlength{\tabcolsep}{4pt}
+\resizebox{\textwidth}{!}{\input{generated/table_main.tex}}
+\end{table}
+
+\begin{table}[t]
+\caption{Paired effect of P3 refinement (refine $-$ baseline, percentage points) for each seed.}
+\label{tab:paired}
+\centering
+\setlength{\tabcolsep}{5pt}
+\input{generated/table_paired.tex}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{generated/paired_ap_small.pdf}
+\caption{AP$_S$ with and without refinement. Each line joins two runs with the same seed and augmentation setting.}
+\label{fig:paired}
+\end{figure}
+
+\textbf{Refinement (Q1).} Tables~\ref{tab:main} and~\ref{tab:paired} and Fig.~\ref{fig:paired} show the effect.
+\pending{Write after all runs finish. In the runs completed so far, test AP$_S$ rises for every seed, but validation AP$_S$
+changes little and validation mAP with augmentation is slightly lower. Report both splits: the test gain is not
+confirmed by validation.}
+
+\textbf{Augmentation (Q2).} Online augmentation has the largest effect in the study: it raises baseline test mAP by roughly ten
+points. \pending{Update the number and the interaction with refinement.}
+
+\textbf{Comparison with other detectors (Q3).} YOLO26m is clearly ahead of Faster R-CNN on this data, both overall and on
+small signs. The gap also contains recipe differences, as noted above. In the earlier study YOLO26m also ran faster on a T4 (30.2 vs.\ 12.5 frames per second).
+
+\textbf{Cost (Q4).} Refinement adds 0.17\% parameters and 0.6\% GFLOPs. \pending{Paired T4 latency and memory from the notebook benchmark.}
+
+\textbf{Error analysis.} \pending{Per-class AP, confusions and two or three success and failure images from predictions\_test.json of seed 42.} The earlier study found three recurring errors
+on the same test images: missed distant signs, confusion between mirrored or similarly shaped signs (W.201a/W.201b, P.130/P.131a, the
+P.124 group), and false positives on commercial boards.
+
+\section{Limitations}
+\begin{itemize}
+\item \textbf{Test reuse.} This test split was already evaluated in our earlier project, so it is not a blind holdout. It was not used here for model
+selection, and we report validation effects next to test effects.
+\item \textbf{Size filter.} Boxes below 8 pixels were removed from all splits. The results say nothing about smaller signs.
+\item \textbf{Small evaluation sets and few seeds.} With 371 test images and three to five seeds, differences of about one to two points are within seed variation.
+\item \textbf{Domain.} Most images show clear daytime scenes. Rain, fog and night were not tested, nor were other datasets.
+\item \textbf{Baselines.} We did not run a stride-4 head, larger inputs or sliced inference, so we do not claim an advantage over them.
+\end{itemize}
+
+\section{Conclusion}
+We studied a minimal change to YOLO26m for small Vietnamese road signs: a gated residual branch on the P3 feature map, at
+less than 1\% additional cost, evaluated with paired seeds and a factorial design. \pending{State the supported conclusion.} Natural next
+steps are a stride-4 level under the same protocol and an evaluation at night and in rain.
+
+\subsubsection*{Acknowledgements and disclosure.} The preprocessing pipeline and the results marked $\dagger$ come from our CO3057 course project~\cite{co3057}. AI assistance (Claude)
+was used for translation, drafting and code integration; the authors checked the content and are responsible for it.
+Code: \url{https://github.com/taitrn/VN-Road-Sign-Detection}.
+
+\bibliographystyle{splncs04}
+\bibliography{refs}
+\end{document}

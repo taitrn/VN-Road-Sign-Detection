@@ -1,10 +1,10 @@
 # Analysis
 
-Owner: Team analysis + preprocessing offline
+Reused from CO3057, see `docs/REUSED_COMPONENTS.md`. The same command detects the raw or the processed layout.
 
-Làm hai lần:
+```bash
+python -m analysis.eda --data-root data/raw         # 8 figures
+python -m analysis.eda --data-root data/processed   # 9 figures, including the cross-split dHash leakage check
+```
 
-- Trước preprocessing offline, trên ảnh gốc: phân bố lớp theo box, width/height, heatmap tâm, số ảnh mỗi split, box quá nhỏ.
-- Sau preprocessing offline, trên cache đã letterbox và augmentation: cùng bộ hình, để kiểm bản dùng chung.
-
-TODO [Team analysis + preprocessing offline]: điền analysis/eda.py. Hình ghi vào analysis/figures/.
+Figures go to `analysis/figures/` (not committed).
