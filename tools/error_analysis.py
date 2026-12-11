@@ -1,7 +1,7 @@
 """Error analysis of saved test predictions: recall by size, confusions, per-class AP, example images.
 
     python -m tools.error_analysis --data-root data/processed --runs-dir DIR \
-        --runs yolo_baseline_on_s123 yolo_refine_on_s123 [--figure report/generated/examples.pdf]
+        --runs yolo_baseline_on_s123 yolo_refine_on_s123 [--figure report/Images/examples.pdf]
 
 DIR/<run>/predictions_test.json holds COCO-format predictions. No model or GPU is needed. Detections are kept
 at score >= 0.25 and matched to ground truth at IoU >= 0.5, ignoring the class, highest score first.

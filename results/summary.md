@@ -5,7 +5,7 @@ Test split, mean ± sample standard deviation over seeds.
 
 | Source | Group | Seeds | mAP50-95 | mAP50 | mAP75 | AP_small | AR100 |
 |---|---|---|---|---|---|---|---|
-| CO3133 | faster_rcnn_offline | 42 | 0.469 | 0.645 | 0.559 | - | 0.564 |
+| CO3133 | faster_rcnn_offline | 42 | 0.482 | 0.667 | 0.574 | 0.467 | 0.639 |
 | CO3133 | yolo26m_baseline_offline | 42, 7, 21 | 0.558 ± 0.015 | 0.720 ± 0.009 | 0.676 ± 0.014 | 0.512 ± 0.030 | 0.624 ± 0.024 |
 | CO3133 | yolo26m_baseline_online | 42, 7, 21, 123, 2026 | 0.645 ± 0.018 | 0.818 ± 0.016 | 0.779 ± 0.023 | 0.611 ± 0.023 | 0.703 ± 0.017 |
 | CO3133 | yolo26m_refine_offline | 42, 7, 21 | 0.566 ± 0.009 | 0.740 ± 0.012 | 0.692 ± 0.021 | 0.547 ± 0.015 | 0.627 ± 0.022 |
@@ -44,6 +44,6 @@ Standard deviation between identical runs: mAP 0.023, AP_small 0.022.
 Online paired effect with duplicated cells averaged, test_mAP50-95: -0.001 ± 0.029.
 Online paired effect with duplicated cells averaged, test_AP_small: +0.007 ± 0.040.
 
-The `faster_rcnn_offline` runs used a 0.05 score threshold and 20 epochs; every other row uses 0.001.
+`faster_rcnn_offline` is one 20-epoch run; its checkpoint was re-evaluated at the shared score threshold 0.001 (`faster_rcnn_s42_rescored.json`).
 
 CO3057 rows come from our earlier course project (same data and test split; batch 24, up to 100 epochs, other hyperparameters). They are reference results, not runs of this repository. Faster R-CNN AP_small was computed from the saved predictions; YOLO26m predictions were not available.

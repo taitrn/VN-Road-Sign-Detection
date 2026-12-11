@@ -1,0 +1,13 @@
+\begin{abstract}
+Road signs seen from a moving vehicle are mostly small: on our Vietnamese benchmark, 76\% of the test boxes cover less
+than $32\times32$ pixels of a $640\times640$ input. We ask whether a very small change to the highest-resolution feature
+map of a modern one-stage detector improves these cases. We add a residual refinement branch, gated by a learned scale,
+to the stride-8 (P3) neck output of YOLO26m. It adds 36{,}225 parameters (0.17\%) and about 0.5~GFLOPs (0.6\%).
+A paired $2\times2$ factorial design crosses refinement with online augmentation over shared random seeds, with one COCO evaluator for all models.
+The hypothesis is not supported. With augmentation, the paired change in small-object AP
+is $-0.0\pm5.7$ points (95\% interval, five seeds); without it, test AP$_S$ rises in all three seeds ($+3.5\pm6.7$) but
+validation AP$_S$ does not. Runs repeated with identical seeds differ by up to 6.7 mAP points, which shows why small gains are hard to establish here.
+Online augmentation, in contrast, gives a consistent gain of 9.6 test mAP points. We also show that the detectors are fragile to synthetic pixel noise, and that
+hash-based deduplication left neighboring video frames in different splits.
+\keywords{Object detection \and Traffic signs \and Small objects \and YOLO \and Negative result.}
+\end{abstract}

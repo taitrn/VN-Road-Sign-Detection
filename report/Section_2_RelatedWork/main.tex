@@ -1,0 +1,19 @@
+\section{Related Work}
+\textbf{Detectors.} Faster R-CNN~\cite{fasterrcnn} first proposes regions and then classifies and refines each one. With a
+feature pyramid~\cite{fpn} and RoI Align~\cite{maskrcnn} it remains a strong two-stage reference. YOLO~\cite{yolo}
+predicts boxes and classes in one pass. Recent Ultralytics versions combine a C2f/C3k2-style backbone, a PAN-FPN neck and
+decoupled anchor-free heads on P3--P5~\cite{yoloreview}; YOLO26~\cite{yolo26} adds changes to label assignment and loss
+balancing that target small objects.
+
+\textbf{Small objects and traffic signs.} Deep, coarse feature maps lose small objects, which is one reason for
+feature pyramids~\cite{fpn}. Other remedies oversample and paste small instances~\cite{smallaug} or run the detector on image
+slices~\cite{sahi}. On the Tsinghua-Tencent 100K data, Zhu et al.~\cite{tt100k} showed how strongly sign size limits detection in street scenes. Mosaic
+augmentation~\cite{yolov4} also increases the number of small training objects, so we treat augmentation as a
+separate factor.
+
+\textbf{Limitation addressed and position of this work.} These remedies add input pixels, pyramid levels or repeated inference. Whether a much cheaper change to
+the \emph{existing} highest-resolution map already helps is rarely isolated from augmentation and seed effects. Our branch uses
+known parts: depthwise separable convolution~\cite{mobilenet} in a
+residual form~\cite{resnet} with a small learned scale, as in LayerScale~\cite{layerscale}. We do not claim these
+parts as new. Our contribution is their adaptation to P3 of YOLO26m and a controlled measurement of their effect on
+small signs.

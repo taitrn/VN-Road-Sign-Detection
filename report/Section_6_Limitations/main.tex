@@ -1,0 +1,13 @@
+\section{Limitations}
+\begin{itemize}
+\item \textbf{Residual leakage.} Neighboring frames of the same video occur in different splits. Absolute scores are likely optimistic for new roads; a split by video sequence
+is needed to measure generalization properly.
+\item \textbf{Test reuse.} This test split was already evaluated in our earlier project, so it is not a blind holdout. It was not used here for model
+selection, and we report validation effects next to test effects.
+\item \textbf{Statistical power.} With three to five seeds and correlated test frames, the study argues against an AP$_S$ benefit above about six points but cannot exclude a smaller one.
+At the observed spread of the paired AP$_S$ effect, an interval of $\pm2$ points would need more than 20 paired seeds.
+\item \textbf{Single design.} We tested one branch at one neck position with one initial scale. Other refinement designs may behave differently.
+We did not run a stride-4 head, larger inputs or sliced inference, so we do not claim an advantage over them.
+\item \textbf{Data.} Boxes below 8 pixels were removed from all splits, so the results say nothing about smaller signs. Most images show clear daytime scenes.
+The degradations are synthetic and do not replace real night or rain images.
+\end{itemize}

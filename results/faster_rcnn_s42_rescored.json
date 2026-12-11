@@ -1,0 +1,28 @@
+{
+ "note": "Checkpoint of W&B run ogb4ec8f re-evaluated on the test split with the shared score threshold 0.001 (the run itself used 0.05). Evaluation only, CPU FP32.",
+ "run_id": "ogb4ec8f",
+ "checkpoint_sha256": "a655d68f80f8981122b8d96e708f3df06fde4c786f78a40bf83a57ac5e8182cc",
+ "box_score_thresh": 0.001,
+ "box_nms_thresh": 0.5,
+ "box_detections_per_img": 100,
+ "metrics": {
+  "mAP50-95": 0.4816482996136817,
+  "mAP50": 0.6668961949960983,
+  "mAP75": 0.5736629980545432,
+  "AR100": 0.6385481680747639
+ },
+ "extended": {
+  "AP_small": 0.46694523254436393,
+  "AR100_small": 0.6161944368122404,
+  "mAP_small": 0.46694523254436393,
+  "mAP_medium": 0.544239970667479,
+  "mAP_large": 0.736083608360836,
+  "AR100_medium": 0.6801147415802588,
+  "AR100_large": 0.7694444444444445,
+  "n_gt_small": 632,
+  "n_gt_medium": 187,
+  "n_gt_large": 10,
+  "classes_with_small_gt": 33,
+  "classes_with_gt": 38
+ }
+}

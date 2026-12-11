@@ -1,0 +1,64 @@
+\section{Proposed Method}
+\subsection{Where to refine}
+YOLO26m predicts from three neck outputs with strides 8, 16 and 32. A $16\times16$ sign covers only $2\times2$ cells at
+stride 8 and less than one cell at stride 32, so P3 carries most of the evidence for small signs. We refine the output
+$F\in\mathbb{R}^{256\times80\times80}$ of the last P3 neck block (node 16). As Fig.~\ref{fig:arch} shows, the refined map
+feeds the P3 head and, through the bottom-up path, the P4 and P5 heads.
+
+\begin{figure}[t]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[font=\small,>=Latex,box/.style={draw,rounded corners=2pt,minimum height=7mm,align=center,fill=blue!6},
+ref/.style={draw,rounded corners=2pt,minimum height=7mm,align=center,fill=orange!25,thick}]
+\node[box] (bb) {Backbone};
+\node[box,right=7mm of bb] (td) {Top-down\\neck};
+\node[box,right=7mm of td] (p3) {P3 block\\(node 16)};
+\node[ref,right=8mm of p3] (r) {P3\\refinement};
+\node[box,right=10mm of r] (h3) {Detect P3};
+\node[box,below=8mm of r] (bu) {Bottom-up\\path};
+\node[box,right=10mm of bu] (h45) {Detect P4, P5};
+\draw[->] (bb)--(td); \draw[->] (td)--(p3); \draw[->] (p3)--(r); \draw[->] (r)--(h3);
+\draw[->] (r)--(bu); \draw[->] (bu)--(h45);
+\end{tikzpicture}}\\[3mm]
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[font=\small,>=Latex,box/.style={draw,rounded corners=2pt,minimum height=7mm,align=center,fill=orange!12}]
+\node (f) {$F$};
+\node[box,right=8mm of f] (dw) {DWConv $3\times3$\\BN, SiLU};
+\node[box,right=6mm of dw] (pw1) {Conv $1\times1$, $256\to64$\\BN, SiLU};
+\node[box,right=6mm of pw1] (pw2) {Conv $1\times1$, $64\to256$\\BN};
+\node[circle,draw,right=7mm of pw2,inner sep=1.5pt] (m) {$\times\alpha$};
+\node[circle,draw,right=7mm of m,inner sep=1.5pt] (a) {$+$};
+\node[right=7mm of a] (o) {$F'$};
+\draw[->] (f)--(dw); \draw[->] (dw)--(pw1); \draw[->] (pw1)--(pw2); \draw[->] (pw2)--(m); \draw[->] (m)--(a); \draw[->] (a)--(o);
+\draw[->] ([xshift=2mm]f.east) -- ++(0,-9mm) -| (a);
+\end{tikzpicture}}
+\caption{Top: YOLO26m with the added P3 refinement (orange). Bottom: the refinement branch.}
+\label{fig:arch}
+\end{figure}
+
+\subsection{Refinement branch}
+The refined feature is
+\begin{equation}
+F' = F + \alpha\,\mathcal{B}(F),\qquad
+\mathcal{B}=\mathrm{BN}\circ W_{64\to256}\circ\sigma\circ\mathrm{BN}\circ W_{256\to64}\circ\sigma\circ\mathrm{BN}\circ D_{3\times3},
+\label{eq:refine}
+\end{equation}
+where $D_{3\times3}$ is a depthwise convolution, $W$ are pointwise convolutions, $\sigma$ is SiLU and $\alpha$ is a learned
+scalar. The depthwise layer adds local spatial context, and the bottleneck mixes channels at low cost. We initialize
+$\alpha=0.05$, so the network starts near its pretrained behavior while the branch still receives gradient; $\alpha$ is
+excluded from weight decay, so only the detection loss can shrink it. The
+branch has 36{,}225 parameters. With 52 classes the model grows from 21.85M to 21.89M parameters and from 75.4 to 75.9
+GFLOPs at $640\times640$.
+
+\subsection{Training objective}
+The YOLO26m objective is unchanged. The network has a one-to-many and a one-to-one prediction branch, each trained with
+\begin{equation}
+\mathcal{L}_b = 0.5\,\mathcal{L}_{\mathrm{BCE}} + 7.5\,\mathcal{L}_{\mathrm{CIoU}} + 1.5\,\mathcal{L}_{1},\qquad
+\mathcal{L} = w\,\mathcal{L}_{\mathrm{o2m}} + (1-w)\,\mathcal{L}_{\mathrm{o2o}},
+\label{eq:loss}
+\end{equation}
+where $\mathcal{L}_{\mathrm{BCE}}$ is the binary cross-entropy over classes, $\mathcal{L}_{1}$ is the distance to the four box
+sides and $w$ falls from 0.8 to 0.1 during training. CIoU,
+$\mathcal{L}_{\mathrm{CIoU}}=1-\mathrm{IoU}+\rho^2(b,b^{gt})/c^2+\beta v$~\cite{ciou}, also considers center distance
+$\rho$ and aspect ratio $v$, so it gives a useful gradient even when a tiny predicted box does not yet overlap its target. Keeping the loss, label assignment, head and schedule fixed
+means that a paired difference comes from the branch and not from a different objective.

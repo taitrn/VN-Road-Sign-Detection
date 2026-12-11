@@ -172,24 +172,90 @@ def dataset_figure(data_root: str, path: Path) -> None:
     plt.close(fig)
 
 
+SAMPLES = (("2009", "(a) training frame"), ("2010", "(b) next frame, in test"), ("0772", "(c) small, dense signs"),
+           ("1354", "(d) sideways frame"))
+
+
+def samples_figure(data_root: str, path: Path) -> None:
+    """Labelled frames: a train/test neighbour pair, dense small signs, and an orientation defect."""
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    from matplotlib.patches import Rectangle
+    from PIL import Image
+    from vn_tsd.data.dataset_contract import load_cache
+
+    cache = load_cache({"data": {"root": data_root, "class_table": "configs/classes.csv"}})
+    truth = {split: cache.ground_truth(split) for split in cache.records}
+    by_stem = {Path(i["file_name"]).stem: (split, i["id"]) for split, t in truth.items() for i in t["images"]}
+    paths = {r["path"].stem: r["path"] for records in cache.records.values() for r in records}
+    fig, axes = plt.subplots(1, len(SAMPLES), figsize=(6.6, 1.95))
+    for ax, (stem, title) in zip(axes, SAMPLES):
+        split, key = by_stem[stem]
+        with Image.open(paths[stem]) as image:
+            ax.imshow(image.convert("RGB"))
+        for a in truth[split]["annotations"]:
+            if a["image_id"] == key:
+                x, y, w, h = a["bbox"]
+                ax.add_patch(Rectangle((x, y), w, h, fill=False, ec="#ff2d2d", lw=1.0))
+        ax.set_title(title, fontsize=7)
+        ax.set_xticks([]), ax.set_yticks([])
+    fig.tight_layout(pad=0.3)
+    fig.savefig(path, dpi=200)
+    plt.close(fig)
+    print("sample splits:", {stem: by_stem[stem][0] for stem, _ in SAMPLES})
+
+
+ROBUST = (("clean", "Clean"), ("blur_mild", "Gaussian blur, $\\sigma=1$ px"), ("blur_strong", "Gaussian blur, $\\sigma=2$ px"),
+          ("dark_mild", "Brightness $\\times0.5$"), ("dark_strong", "Brightness $\\times0.25$"),
+          ("noise_mild", "Gaussian noise, $\\sigma=10$"), ("noise_strong", "Gaussian noise, $\\sigma=25$"),
+          ("lowres_mild", "Resolution $/1.5$"), ("lowres_strong", "Resolution $/2$"))
+
+
+def robustness_table(report: dict) -> str:
+    """Mean over the seeds that have both arms; the last column is the paired difference per seed."""
+    runs = report["runs"]
+    seeds = [s for s in ("123", "2026") if all(f"yolo_{arm}_on_s{s}" in runs for arm in ("baseline", "refine"))]
+    out = ["\\begin{tabular}{lccccr}", "\\toprule",
+           "& \\multicolumn{2}{c}{Baseline} & \\multicolumn{2}{c}{+ P3 refine} & $\\Delta$AP$_S$ \\\\",
+           "Condition & mAP & AP$_S$ & mAP & AP$_S$ & (" + ", ".join(f"s{s}" for s in seeds) + ") \\\\", "\\midrule"]
+    for key, label in ROBUST:
+        value = {(arm, s, m): 100 * runs[f"yolo_{arm}_on_s{s}"]["scores"][key][m]
+                 for arm in ("baseline", "refine") for s in seeds for m in ("mAP50-95", "AP_small")}
+        cells = [f"{statistics.mean(value[arm, s, m] for s in seeds):.1f}"
+                 for arm in ("baseline", "refine") for m in ("mAP50-95", "AP_small")]
+        gaps = ", ".join(f"${value['refine', s, 'AP_small'] - value['baseline', s, 'AP_small']:+.1f}$" for s in seeds)
+        out.append(f"{label} & " + " & ".join(cells) + f" & {gaps} \\\\")
+        if key == "clean":
+            out.append("\\midrule")
+    return "\n".join(out + ["\\bottomrule", "\\end{tabular}", ""])
+
+
 def main(argv=None) -> None:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--runs", default="results/runs.csv")
-    p.add_argument("--output", default="report/generated")
+    p.add_argument("--output", default="report")
     p.add_argument("--data-root", default=None, help="Processed cache; needed only for the dataset figure")
     args = p.parse_args(argv)
     rows, output = load_rows(Path(args.runs)), Path(args.output)
-    output.mkdir(parents=True, exist_ok=True)
-    (output / "table_main.tex").write_text(main_table(rows), encoding="utf-8", newline="\n")
-    (output / "table_paired.tex").write_text(paired_table(rows), encoding="utf-8", newline="\n")
-    (output / "table_rerun.tex").write_text(rerun_table(rows), encoding="utf-8", newline="\n")
+    tables, images = output / "Tables", output / "Images"
+    tables.mkdir(parents=True, exist_ok=True)
+    images.mkdir(parents=True, exist_ok=True)
+    (tables / "table_main.tex").write_text(main_table(rows), encoding="utf-8", newline="\n")
+    (tables / "table_paired.tex").write_text(paired_table(rows), encoding="utf-8", newline="\n")
+    (tables / "table_rerun.tex").write_text(rerun_table(rows), encoding="utf-8", newline="\n")
     errors = Path(args.runs).parent / "error_analysis.json"
     if errors.is_file():
-        (output / "table_errors.tex").write_text(error_table(json.loads(errors.read_text(encoding="utf-8"))),
+        (tables / "table_errors.tex").write_text(error_table(json.loads(errors.read_text(encoding="utf-8"))),
                                                  encoding="utf-8", newline="\n")
-    paired_figure(rows, output / "paired_ap_small.pdf")
+    paired_figure(rows, images / "paired_ap_small.pdf")
+    robust = Path(args.runs).parent / "robustness.json"
+    if robust.is_file():
+        (tables / "table_robustness.tex").write_text(robustness_table(json.loads(robust.read_text(encoding="utf-8"))),
+                                                     encoding="utf-8", newline="\n")
     if args.data_root:
-        dataset_figure(args.data_root, output / "dataset.pdf")
+        dataset_figure(args.data_root, images / "dataset.pdf")
+        samples_figure(args.data_root, images / "samples.pdf")
     missing = [f"{arm}/{aug}/s{seed}" for aug, seeds in (("offline", (42, 7, 21)), ("online", (42, 7, 21, 123, 2026)))
                for arm in ("baseline", "refine") for seed in seeds
                if not any(r["group"] == f"yolo26m_{arm}_{aug}" and r["seed"] == seed for r in primary(rows))]

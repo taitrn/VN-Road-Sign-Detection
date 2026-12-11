@@ -1,0 +1,28 @@
+\section{Introduction}
+Detecting traffic signs supports driver assistance and traffic-scene analysis. Given one street image, the task is to output a
+bounding box, a class among 52 Vietnamese sign types, and a confidence score for every sign. In practice signs vary in size, viewing angle, illumination and occlusion, and many classes share
+the same shape and color. Distant signs are the hardest case: in our earlier study of the same data~\cite{co3057}, signs
+smaller than about $20\times20$ pixels were the main source of missed detections for both Faster R-CNN and YOLO26m. They also matter most, because a
+driver needs the information before reaching the sign.
+
+Common remedies raise the input resolution, slice the image at inference time~\cite{sahi}, or add a stride-4 detection
+level. They help but increase computation substantially. We study the opposite end of this trade-off and ask:
+
+\begin{quote}
+\emph{At the same training budget, does refining only the P3 feature map improve small-sign AP, and does the effect
+survive strong online augmentation?}
+\end{quote}
+
+\noindent\textbf{Hypothesis.} Refinement increases AP$_S$ over unmodified YOLO26m for the same seed, data, schedule and
+augmentation setting, at under 1\% additional parameters and computation.
+
+\medskip
+\noindent\textbf{Contributions.}
+\begin{itemize}
+\item A residual P3 refinement branch for YOLO26m. It feeds both the small-object head and the bottom-up
+path, and it starts close to identity so that pretrained weights remain useful.
+\item A paired $2\times2$ factorial evaluation (refinement $\times$ online augmentation, 16 runs) with per-seed effects
+on validation and test data, a measurement of run-to-run variation from five repeated runs, and tests on degraded images.
+\item An analysis of a negative result: the learned scale shrinks in every run, errors are tied to a few scenes and classes, and
+an audit finds neighboring video frames across the splits of this benchmark.
+\end{itemize}
