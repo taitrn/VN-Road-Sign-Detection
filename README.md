@@ -155,7 +155,7 @@ mkdir -p outputs/frcnn_s42
 python -m tools.run_eval --pipeline faster_rcnn --run-dir outputs/frcnn_s42 --checkpoint checkpoints/faster_rcnn_online_s42_scene.pt --data-root data/processed_scene --split test
 ```
 
-All three were trained with seed 42 and online augmentation in the final runs (`results/scene/runs.csv`, commit `4299548`). Seed 42 is the first planned seed; the models were not chosen for their test score, and the report gives the mean over all seeds. The Faster R-CNN file holds the weights and configuration without the optimizer state.
+All three were trained with seed 42 and online augmentation in the final runs (`results/scene/runs.csv`, commit `4299548`). Seed 42 is the first planned seed; the models were not chosen for their test score, and the report gives the mean over all seeds. The Faster R-CNN file holds the weights and configuration without the optimizer state. The Faster R-CNN scores were computed with mixed precision (FP16) on GPU, as in training; in FP32 or on CPU the same file gives 29.4 test mAP50-95 and 27.2 AP_small.
 
 The YOLO26m weights are fine-tuned from Ultralytics YOLO26m (AGPL-3.0), the Faster R-CNN weights from torchvision (BSD-3-Clause), both on VNTS (CC BY-SA 4.0); those terms apply to them, not this repository's MIT licence. Load them with this repository's code, not with `YOLO(path)`. Every training run also exports its own `checkpoints/checkpoint_best.pt`.
 
