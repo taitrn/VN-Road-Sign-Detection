@@ -1,0 +1,253 @@
+{
+ "note": "Second execution of five online-augmentation cells with the same commit, data, weights, seed and settings (Kaggle T4 x2, W&B off). Used only to measure run-to-run variation; never selected over the primary matrix.",
+ "git_commit": "b120b206982db64a60ced2e7830a6f4fbe511d89",
+ "versions": {
+  "torch": "2.11.0+cu130",
+  "torchvision": "0.26.0+cu130",
+  "ultralytics": "8.4.202",
+  "pycocotools": "2.0.11",
+  "wandb": "0.28.1"
+ },
+ "runs": [
+  {
+   "name": "yolo_baseline_on_s123",
+   "group": "yolo26m_baseline_online",
+   "seed": 123,
+   "best_epoch": 44,
+   "val": {
+    "mAP50-95": 0.5348479697557419,
+    "mAP50": 0.6729878402302553,
+    "mAP75": 0.634246268241617,
+    "AR100": 0.5998182020035343
+   },
+   "val_extended": {
+    "AP_small": 0.47213647224966354,
+    "AR100_small": 0.5086404720526807,
+    "mAP_small": 0.47213647224966354,
+    "mAP_medium": 0.6556337879980345,
+    "mAP_large": 0.7076216996699669,
+    "AR100_medium": 0.7000438534529444,
+    "AR100_large": 0.7268749999999999,
+    "n_gt_small": 797,
+    "n_gt_medium": 387,
+    "n_gt_large": 20,
+    "classes_with_small_gt": 34,
+    "classes_with_gt": 39
+   },
+   "test": {
+    "mAP50-95": 0.6278493466512767,
+    "mAP50": 0.7862690918813612,
+    "mAP75": 0.7501808439073318,
+    "AR100": 0.68099708361926
+   },
+   "test_extended": {
+    "AP_small": 0.6119110948889108,
+    "AR100_small": 0.663706388588971,
+    "mAP_small": 0.6119110948889108,
+    "mAP_medium": 0.6688378137351108,
+    "mAP_large": 0.7110561056105611,
+    "AR100_medium": 0.6989574793023069,
+    "AR100_large": 0.7111111111111111,
+    "n_gt_small": 632,
+    "n_gt_medium": 187,
+    "n_gt_large": 10,
+    "classes_with_small_gt": 33,
+    "classes_with_gt": 38
+   },
+   "checkpoint_sha256": "412625bf204e20035b35d6777ad8c0fc378ddabd4b476b93a54da80efe92087e",
+   "predictions_test_sha256": "e54805ac5cbe92bd28b56ca0798a7770f870c5fdb566887b1d194e1bbdb05b35"
+  },
+  {
+   "name": "yolo_refine_on_s123",
+   "group": "yolo26m_refine_online",
+   "seed": 123,
+   "best_epoch": 49,
+   "val": {
+    "mAP50-95": 0.5295764586744959,
+    "mAP50": 0.6665668632701286,
+    "mAP75": 0.6340301499396415,
+    "AR100": 0.5763775404598677
+   },
+   "val_extended": {
+    "AP_small": 0.44532125871830563,
+    "AR100_small": 0.5049813091274347,
+    "mAP_small": 0.44532125871830563,
+    "mAP_medium": 0.6430614534499705,
+    "mAP_large": 0.8010313531353136,
+    "AR100_medium": 0.6752909145221979,
+    "AR100_large": 0.8012499999999999,
+    "n_gt_small": 797,
+    "n_gt_medium": 387,
+    "n_gt_large": 20,
+    "classes_with_small_gt": 34,
+    "classes_with_gt": 39
+   },
+   "test": {
+    "mAP50-95": 0.6300103668032777,
+    "mAP50": 0.7901883588678614,
+    "mAP75": 0.767863986396404,
+    "AR100": 0.6902453631899098
+   },
+   "test_extended": {
+    "AP_small": 0.6167817070384776,
+    "AR100_small": 0.6668666671168394,
+    "mAP_small": 0.6167817070384776,
+    "mAP_medium": 0.6740921162782829,
+    "mAP_large": 0.7056105610561056,
+    "AR100_medium": 0.7043800739490396,
+    "AR100_large": 0.7055555555555555,
+    "n_gt_small": 632,
+    "n_gt_medium": 187,
+    "n_gt_large": 10,
+    "classes_with_small_gt": 33,
+    "classes_with_gt": 38
+   },
+   "checkpoint_sha256": "d6a7e80080fe2fb2a2466abf60fcc38668ffa0ff903ba663ca4ec25c468fc8fc",
+   "predictions_test_sha256": "313d14160227cf8730573442b077d80d2d78860d8d3490eaa1dbd7ffc066456c"
+  },
+  {
+   "name": "yolo_baseline_on_s2026",
+   "group": "yolo26m_baseline_online",
+   "seed": 2026,
+   "best_epoch": 19,
+   "val": {
+    "mAP50-95": 0.5292810052162186,
+    "mAP50": 0.6847330794049847,
+    "mAP75": 0.6284860860490795,
+    "AR100": 0.5888664533146024
+   },
+   "val_extended": {
+    "AP_small": 0.44862467369873094,
+    "AR100_small": 0.5146426485210518,
+    "mAP_small": 0.44862467369873094,
+    "mAP_medium": 0.6252248532455776,
+    "mAP_large": 0.7909859735973597,
+    "AR100_medium": 0.6667956627448606,
+    "AR100_large": 0.8237500000000001,
+    "n_gt_small": 797,
+    "n_gt_medium": 387,
+    "n_gt_large": 20,
+    "classes_with_small_gt": 34,
+    "classes_with_gt": 39
+   },
+   "test": {
+    "mAP50-95": 0.620791427509742,
+    "mAP50": 0.790793150622937,
+    "mAP75": 0.7492090888534315,
+    "AR100": 0.6824471801157396
+   },
+   "test_extended": {
+    "AP_small": 0.6029780816234269,
+    "AR100_small": 0.65845994916944,
+    "mAP_small": 0.6029780816234269,
+    "mAP_medium": 0.6675200088049283,
+    "mAP_large": 0.6676567656765676,
+    "AR100_medium": 0.7083058033920103,
+    "AR100_large": 0.6694444444444445,
+    "n_gt_small": 632,
+    "n_gt_medium": 187,
+    "n_gt_large": 10,
+    "classes_with_small_gt": 33,
+    "classes_with_gt": 38
+   },
+   "checkpoint_sha256": "af18eb25419825cf513c7e5d568409e9839af9f1853ebd5f330c6eaae27f0012",
+   "predictions_test_sha256": "032c09e17836c4ef07ae0742cec22bd45cb61b50b49544eae94cbc5b9905f4db"
+  },
+  {
+   "name": "yolo_refine_on_s2026",
+   "group": "yolo26m_refine_online",
+   "seed": 2026,
+   "best_epoch": 38,
+   "val": {
+    "mAP50-95": 0.5245429141521827,
+    "mAP50": 0.6645136426414925,
+    "mAP75": 0.6245452121499975,
+    "AR100": 0.5839078255225334
+   },
+   "val_extended": {
+    "AP_small": 0.4696084011116372,
+    "AR100_small": 0.5255816828064711,
+    "mAP_small": 0.4696084011116372,
+    "mAP_medium": 0.614202476418142,
+    "mAP_large": 0.847339108910891,
+    "AR100_medium": 0.6518855688775474,
+    "AR100_large": 0.8637499999999999,
+    "n_gt_small": 797,
+    "n_gt_medium": 387,
+    "n_gt_large": 20,
+    "classes_with_small_gt": 34,
+    "classes_with_gt": 39
+   },
+   "test": {
+    "mAP50-95": 0.6325419128008775,
+    "mAP50": 0.7967866628850895,
+    "mAP75": 0.7601081599142521,
+    "AR100": 0.6830637569987621
+   },
+   "test_extended": {
+    "AP_small": 0.6064357805450087,
+    "AR100_small": 0.6716115422385108,
+    "mAP_small": 0.6064357805450087,
+    "mAP_medium": 0.6912295312127601,
+    "mAP_large": 0.7473597359735974,
+    "AR100_medium": 0.7065816654609758,
+    "AR100_large": 0.7472222222222221,
+    "n_gt_small": 632,
+    "n_gt_medium": 187,
+    "n_gt_large": 10,
+    "classes_with_small_gt": 33,
+    "classes_with_gt": 38
+   },
+   "checkpoint_sha256": "872679ae299e1977d0433bc7380969f646e2ae8a56b0eb0813ae4e8500fd781e",
+   "predictions_test_sha256": "e7fc3824677fe65583453bf08b7e919151e39e41066ff457a0babaaf9c365693"
+  },
+  {
+   "name": "yolo_refine_on_s21",
+   "group": "yolo26m_refine_online",
+   "seed": 21,
+   "best_epoch": 26,
+   "val": {
+    "mAP50-95": 0.5493132845027865,
+    "mAP50": 0.7041951561370771,
+    "mAP75": 0.6508287544341863,
+    "AR100": 0.6125257551797979
+   },
+   "val_extended": {
+    "AP_small": 0.4960326479366608,
+    "AR100_small": 0.5569082449379527,
+    "mAP_small": 0.4960326479366608,
+    "mAP_medium": 0.6469603316279509,
+    "mAP_large": 0.8269389438943895,
+    "AR100_medium": 0.6838120606369269,
+    "AR100_large": 0.8387499999999999,
+    "n_gt_small": 797,
+    "n_gt_medium": 387,
+    "n_gt_large": 20,
+    "classes_with_small_gt": 34,
+    "classes_with_gt": 39
+   },
+   "test": {
+    "mAP50-95": 0.6570987588111011,
+    "mAP50": 0.8255124130011486,
+    "mAP75": 0.793147490029053,
+    "AR100": 0.7063541699109408
+   },
+   "test_extended": {
+    "AP_small": 0.6329619259190982,
+    "AR100_small": 0.6926960418814402,
+    "mAP_small": 0.6329619259190982,
+    "mAP_medium": 0.7019916879361758,
+    "mAP_large": 0.652970297029703,
+    "AR100_medium": 0.725275701310184,
+    "AR100_large": 0.6527777777777778,
+    "n_gt_small": 632,
+    "n_gt_medium": 187,
+    "n_gt_large": 10,
+    "classes_with_small_gt": 33,
+    "classes_with_gt": 38
+   },
+   "checkpoint_sha256": "a61d2b9dd6dd8c658211b8a07e05719e96c892475f947d732b3ac0a2d4936d06",
+   "predictions_test_sha256": "77a56c1cfd7f02d8393e93c3d2f5f4a2ad6c21154a3ba61ea9d8f1fe7522729b"
+  }
+ ]
+}

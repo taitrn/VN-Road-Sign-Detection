@@ -3,8 +3,9 @@
     python -m tools.collect_results
 
 Writes results/runs.csv (one row per run, with its W&B id) and results/summary.md.
-Two sources are kept apart:
+Three sources are kept apart:
   CO3133  runs trained with this repository (entity HCMUT_DL).
+  CO3133-rerun  second execution of five cells, used only to measure run-to-run variation.
   CO3057  final five-seed runs of our earlier course project (entity HCMUT_IPCV), reused
           as reference results. Same processed cache and test split, different recipe.
 """
@@ -29,8 +30,9 @@ CO3057_RUNS = {
 }
 # AP by size for the CO3057 Faster R-CNN runs, computed later from their saved test predictions.
 RESCORED = {"faster_rcnn_co3057": repo_root / "results/co3057_faster_rcnn_rescored.json"}
+RERUNS = repo_root / "results/same_seed_reruns.json"
 METRICS = ("mAP50-95", "mAP50", "mAP75", "AR100", "AP_small", "mAP_medium", "mAP_large")
-FIELDS = ("source", "group", "seed", "run_id", "name", "state", "best_epoch", "val_mAP50-95", "val_AP_small",
+FIELDS = ("source", "group", "seed", "run_id", "name", "state", "best_epoch", "refine_alpha", "val_mAP50-95", "val_AP_small",
           *(f"test_{key}" for key in METRICS), "url")
 
 
@@ -50,7 +52,7 @@ def make_row(run: Any, source: str, group: str, seed: int) -> dict[str, Any]:
     summary = run.summary
     # Older runs log only the last epoch's val metrics, which is not the selected checkpoint.
     return dict(source=source, group=group, seed=seed, run_id=run.id, name=run.name, state=run.state,
-                best_epoch=summary.get("best_epoch"),
+                best_epoch=summary.get("best_epoch"), refine_alpha=_number(summary.get("refine/alpha_mean")),
                 **{"val_mAP50-95": _number(summary.get("best_val/mAP50-95")),
                    "val_AP_small": _number(summary.get("best_val/AP_small"))},
                 **{f"test_{key}": _number(summary.get(f"test/{key}")) for key in METRICS}, url=run.url)
@@ -63,6 +65,55 @@ def merge_rescored(row: dict[str, Any], rescored: dict[str, Any]) -> None:
             raise ValueError(f"Re-scored {key} differs from W&B for {row['name']}")
     for key in ("AP_small", "mAP_medium", "mAP_large"):
         row[f"test_{key}"] = _number(rescored["extended"][key])
+
+
+def rerun_rows() -> list[dict[str, Any]]:
+    """Same-seed reruns under their own source, so they can never replace a primary run."""
+    if not RERUNS.is_file():
+        return []
+    rows = []
+    for run in json.loads(RERUNS.read_text(encoding="utf-8"))["runs"]:
+        test = {**run["test"], **run["test_extended"]}
+        rows.append(dict(source="CO3133-rerun", group=run["group"], seed=run["seed"], run_id="", name=run["name"],
+                         state="finished", best_epoch=run["best_epoch"], refine_alpha=None,
+                         **{"val_mAP50-95": _number(run["val"]["mAP50-95"]),
+                            "val_AP_small": _number(run["val_extended"]["AP_small"])},
+                         **{f"test_{key}": _number(test.get(key)) for key in METRICS}, url=""))
+    return rows
+
+
+def rerun_pairs(rows: list[dict[str, Any]]) -> list[tuple[dict[str, Any], dict[str, Any]]]:
+    """(primary run, rerun) for every cell that was executed twice."""
+    first = {(r["group"], r["seed"]): r for r in rows if r["source"] == "CO3133"}
+    return [(first[key], r) for r in rows if r["source"] == "CO3133-rerun"
+            if (key := (r["group"], r["seed"])) in first]
+
+
+def rerun_sd(rows: list[dict[str, Any]], metric: str) -> float:
+    """Within-cell standard deviation from duplicate runs: sqrt(sum(d^2) / 2n)."""
+    gaps = [b[metric] - a[metric] for a, b in rerun_pairs(rows)]
+    return (sum(g * g for g in gaps) / (2 * len(gaps))) ** 0.5 if gaps else float("nan")
+
+
+def averaged_rows(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Sensitivity check: replace each cell that was run twice by the mean of its two runs."""
+    again = {(a["group"], a["seed"]): b for a, b in rerun_pairs(rows)}
+    out = []
+    for row in rows:
+        if row["source"] != "CO3133":
+            continue
+        other = again.get((row["group"], row["seed"]))
+        out.append({k: (v + other[k]) / 2 if other and k.startswith(("val_", "test_")) and v is not None
+                    and other[k] is not None else v for k, v in row.items()})
+    return out
+
+
+T95 = {1: 12.706, 2: 4.303, 3: 3.182, 4: 2.776}  # two-sided 95% Student t, by degrees of freedom
+
+
+def ci95(values: list[float]) -> float:
+    """Half width of the 95% t interval for the mean."""
+    return T95[len(values) - 1] * statistics.stdev(values) / len(values) ** 0.5 if len(values) > 1 else float("nan")
 
 
 def mean_std(values: list[float]) -> str:
@@ -95,13 +146,27 @@ def summary_markdown(rows: list[dict[str, Any]]) -> str:
                  for k in ("mAP50-95", "mAP50", "mAP75", "AP_small", "AR100")]
         lines.append(f"| {source} | {group} | {', '.join(str(r['seed']) for r in done)} | " + " | ".join(cells) + " |")
     lines += ["", "## Paired effect of P3 refinement (refine - baseline, same seed)", "",
-              "| Augmentation | Split / metric | Per seed | Mean |", "|---|---|---|---|"]
+              "| Augmentation | Split / metric | Per seed | Mean ± 95% CI | Seeds up |", "|---|---|---|---|---|"]
     for online in ("offline", "online"):
         for metric in ("val_mAP50-95", "val_AP_small", "test_mAP50-95", "test_AP_small"):
             effect = paired_effects(rows, metric, online)
             if effect:
                 per_seed = ", ".join(f"s{s}: {v:+.3f}" for s, v in sorted(effect.items()))
-                lines.append(f"| {online} | {metric} | {per_seed} | {statistics.mean(effect.values()):+.3f} |")
+                lines.append(f"| {online} | {metric} | {per_seed} | {statistics.mean(effect.values()):+.3f} ± "
+                             f"{ci95(list(effect.values())):.3f} | {sum(v > 0 for v in effect.values())}/{len(effect)} |")
+    pairs = rerun_pairs(rows)
+    if pairs:
+        lines += ["", "## Same-seed reruns (run-to-run variation)", "",
+                  "Same commit, libraries, data, weights, seed and GPU type; `CO3133-rerun` rows are not used above.", "",
+                  "| Group | Seed | mAP first / second | AP_small first / second |", "|---|---|---|---|"]
+        lines += [f"| {a['group']} | {a['seed']} | {a['test_mAP50-95']:.3f} / {b['test_mAP50-95']:.3f} "
+                  f"| {a['test_AP_small']:.3f} / {b['test_AP_small']:.3f} |" for a, b in pairs]
+        lines += ["", f"Standard deviation between identical runs: mAP {rerun_sd(rows, 'test_mAP50-95'):.3f}, "
+                  f"AP_small {rerun_sd(rows, 'test_AP_small'):.3f}."]
+        for metric in ("test_mAP50-95", "test_AP_small"):
+            effect = list(paired_effects(averaged_rows(rows), metric, "online").values())
+            lines.append(f"Online paired effect with duplicated cells averaged, {metric}: "
+                         f"{statistics.mean(effect):+.3f} ± {ci95(effect):.3f}.")
     lines += ["", "The `faster_rcnn_offline` runs used a 0.05 score threshold and 20 epochs; every other row uses 0.001.", "",
               "CO3057 rows come from our earlier course project (same data and test split; batch 24, up to 100 epochs, "
               "other hyperparameters). They are reference results, not runs of this repository. Faster R-CNN AP_small was "
@@ -115,6 +180,7 @@ def collect(api: Any, entity: str, project: str) -> list[dict[str, Any]]:
         config = dict(run.config)
         if run.state == "finished" and config.get("pipeline") in ("faster_rcnn", "yolo26m"):
             rows.append(make_row(run, "CO3133", new_group(config), int(config["seed"])))
+    rows += rerun_rows()
     for group, runs in CO3057_RUNS.items():
         rescored = {}
         if group in RESCORED and RESCORED[group].is_file():

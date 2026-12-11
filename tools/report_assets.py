@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import json
 import statistics
 import sys
 from pathlib import Path
@@ -15,11 +16,12 @@ repo_root = Path(__file__).resolve().parents[1]
 if str(repo_root) not in sys.path:
     sys.path.insert(0, str(repo_root))
 
-from tools.collect_results import paired_effects
+from tools.collect_results import ci95, paired_effects, rerun_pairs
 
 ROWS = (
     ("faster_rcnn_co3057", "Faster R-CNN R50-FPN$^\\dagger$"),
     ("yolo26m_co3057", "YOLO26m, tuned recipe$^\\dagger$"),
+    ("faster_rcnn_offline", "Faster R-CNN R50-FPN$^\\ddagger$"),
     ("yolo26m_baseline_offline", "YOLO26m"),
     ("yolo26m_refine_offline", "YOLO26m + P3 refine"),
     ("yolo26m_baseline_online", "YOLO26m + aug."),
@@ -49,7 +51,13 @@ def _cell(values: list[float]) -> str:
     return f"{100 * statistics.mean(values):.1f}$\\pm${100 * statistics.stdev(values):.1f}"
 
 
+def primary(rows: list[dict]) -> list[dict]:
+    """Drop same-seed reruns; they only measure run-to-run variation."""
+    return [r for r in rows if r["source"] != "CO3133-rerun"]
+
+
 def main_table(rows: list[dict]) -> str:
+    rows = primary(rows)
     out = ["\\begin{tabular}{lcccccc}", "\\toprule", "Method & Seeds & mAP & AP$_{50}$ & AP$_{75}$ & AP$_S$ & AR$_{100}$ \\\\", "\\midrule"]
     for group, label in ROWS:
         done = list({r["seed"]: r for r in rows if r["group"] == group and r["test_mAP50-95"] is not None}.values())
@@ -63,16 +71,49 @@ def main_table(rows: list[dict]) -> str:
 
 def paired_table(rows: list[dict]) -> str:
     seeds = (42, 7, 21, 123, 2026)
-    out = ["\\begin{tabular}{ll" + "c" * len(seeds) + "c}", "\\toprule",
-           "Aug. & Metric & " + " & ".join(f"s{s}" for s in seeds) + " & Mean \\\\", "\\midrule"]
+    out = ["\\begin{tabular}{ll" + "r" * len(seeds) + "rc}", "\\toprule",
+           "Aug. & Metric & " + " & ".join(f"s{s}" for s in seeds) + " & Mean $\\pm$ 95\\% CI & Up \\\\", "\\midrule"]
     for online, label in (("offline", "off"), ("online", "on")):
         for metric, name in PAIRED:
             effect = paired_effects(rows, metric, online)
-            cells = [f"{100 * effect[s]:+.1f}" if s in effect else "--" for s in seeds]
-            mean = f"{100 * statistics.mean(effect.values()):+.1f}" if effect else "--"
-            out.append(f"{label} & {name} & " + " & ".join(cells) + f" & {mean} \\\\")
+            values = list(effect.values())
+            cells = [f"${100 * effect[s]:+.1f}$" if s in effect else "--" for s in seeds]
+            mean = f"${100 * statistics.mean(values):+.1f}\\pm{100 * ci95(values):.1f}$" if len(values) > 1 else "--"
+            out.append(f"{label} & {name} & " + " & ".join(cells)
+                       + f" & {mean} & {sum(v > 0 for v in values)}/{len(values)} \\\\")
         if online == "offline":
             out.append("\\midrule")
+    return "\n".join(out + ["\\bottomrule", "\\end{tabular}", ""])
+
+
+def rerun_table(rows: list[dict]) -> str:
+    out = ["\\begin{tabular}{lcccrccr}", "\\toprule",
+           "& & \\multicolumn{3}{c}{Test mAP} & \\multicolumn{3}{c}{Test AP$_S$} \\\\",
+           "Model (aug. on) & Seed & run 1 & run 2 & diff. & run 1 & run 2 & diff. \\\\", "\\midrule"]
+    for first, second in sorted(rerun_pairs(rows), key=lambda p: (p[0]["group"], p[0]["seed"])):
+        label = "+ P3 refine" if "refine" in first["group"] else "baseline"
+        cells = []
+        for key in ("test_mAP50-95", "test_AP_small"):
+            a, b = 100 * first[key], 100 * second[key]
+            cells += [f"{a:.1f}", f"{b:.1f}", f"${b - a:+.1f}$"]
+        out.append(f"{label} & {first['seed']} & " + " & ".join(cells) + " \\\\")
+    return "\n".join(out + ["\\bottomrule", "\\end{tabular}", ""])
+
+
+def error_table(report: dict) -> str:
+    """Outcome of every test box at score >= 0.25, summed over the analysed seeds."""
+    names = {"<16^2": "$<16^2$", "16^2-32^2": "$16^2$--$32^2$", ">=32^2": "$\\geq32^2$"}
+    out = ["\\begin{tabular}{lrcccccc}", "\\toprule",
+           "& & \\multicolumn{3}{c}{Baseline} & \\multicolumn{3}{c}{+ P3 refine} \\\\",
+           "Box area (px) & Boxes & correct & class & missed & correct & class & missed \\\\", "\\midrule"]
+    for size, label in names.items():
+        cells, boxes = [], 0
+        for arm in ("baseline", "refine"):
+            runs = [r["by_size"][size] for name, r in report["runs"].items() if arm in name]
+            total = sum(sum(r.values()) for r in runs)
+            boxes = total // len(runs)
+            cells += [f"{100 * sum(r[k] for r in runs) / total:.1f}" for k in ("correct", "wrong_class", "missed")]
+        out.append(f"{label} & {boxes} & " + " & ".join(cells) + " \\\\")
     return "\n".join(out + ["\\bottomrule", "\\end{tabular}", ""])
 
 
@@ -81,7 +122,7 @@ def paired_figure(rows: list[dict], path: Path) -> None:
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
 
-    by = {(r["group"], r["seed"]): r for r in rows}
+    by = {(r["group"], r["seed"]): r for r in primary(rows)}
     fig, axes = plt.subplots(1, 2, figsize=(6.6, 2.5), sharey=True)
     for ax, (metric, title) in zip(axes, (("val_AP_small", "Validation"), ("test_AP_small", "Test"))):
         for online, color, label in (("offline", "#7a7a7a", "aug. off"), ("online", "#1f6fb4", "aug. on")):
@@ -141,12 +182,17 @@ def main(argv=None) -> None:
     output.mkdir(parents=True, exist_ok=True)
     (output / "table_main.tex").write_text(main_table(rows), encoding="utf-8", newline="\n")
     (output / "table_paired.tex").write_text(paired_table(rows), encoding="utf-8", newline="\n")
+    (output / "table_rerun.tex").write_text(rerun_table(rows), encoding="utf-8", newline="\n")
+    errors = Path(args.runs).parent / "error_analysis.json"
+    if errors.is_file():
+        (output / "table_errors.tex").write_text(error_table(json.loads(errors.read_text(encoding="utf-8"))),
+                                                 encoding="utf-8", newline="\n")
     paired_figure(rows, output / "paired_ap_small.pdf")
     if args.data_root:
         dataset_figure(args.data_root, output / "dataset.pdf")
     missing = [f"{arm}/{aug}/s{seed}" for aug, seeds in (("offline", (42, 7, 21)), ("online", (42, 7, 21, 123, 2026)))
                for arm in ("baseline", "refine") for seed in seeds
-               if not any(r["group"] == f"yolo26m_{arm}_{aug}" and r["seed"] == seed for r in rows)]
+               if not any(r["group"] == f"yolo26m_{arm}_{aug}" and r["seed"] == seed for r in primary(rows))]
     print("written:", output, "| planned runs still missing:", ", ".join(missing) or "none")
 
 

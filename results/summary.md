@@ -7,24 +7,42 @@ Test split, mean ± sample standard deviation over seeds.
 |---|---|---|---|---|---|---|---|
 | CO3133 | faster_rcnn_offline | 42 | 0.469 | 0.645 | 0.559 | - | 0.564 |
 | CO3133 | yolo26m_baseline_offline | 42, 7, 21 | 0.558 ± 0.015 | 0.720 ± 0.009 | 0.676 ± 0.014 | 0.512 ± 0.030 | 0.624 ± 0.024 |
-| CO3133 | yolo26m_baseline_online | 42, 7, 21 | 0.654 ± 0.011 | 0.827 ± 0.011 | 0.791 ± 0.009 | 0.616 ± 0.026 | 0.714 ± 0.012 |
-| CO3133 | yolo26m_refine_offline | 42, 7 | 0.565 ± 0.012 | 0.739 ± 0.017 | 0.692 ± 0.030 | 0.539 ± 0.006 | 0.617 ± 0.020 |
-| CO3133 | yolo26m_refine_online | 42, 7 | 0.663 ± 0.007 | 0.834 ± 0.007 | 0.800 ± 0.008 | 0.637 ± 0.000 | 0.715 ± 0.005 |
+| CO3133 | yolo26m_baseline_online | 42, 7, 21, 123, 2026 | 0.645 ± 0.018 | 0.818 ± 0.016 | 0.779 ± 0.023 | 0.611 ± 0.023 | 0.703 ± 0.017 |
+| CO3133 | yolo26m_refine_offline | 42, 7, 21 | 0.566 ± 0.009 | 0.740 ± 0.012 | 0.692 ± 0.021 | 0.547 ± 0.015 | 0.627 ± 0.022 |
+| CO3133 | yolo26m_refine_online | 42, 7, 21, 123, 2026 | 0.635 ± 0.030 | 0.805 ± 0.029 | 0.770 ± 0.035 | 0.610 ± 0.028 | 0.694 ± 0.023 |
+| CO3133-rerun | yolo26m_baseline_online | 123, 2026 | 0.624 ± 0.005 | 0.789 ± 0.003 | 0.750 ± 0.001 | 0.607 ± 0.006 | 0.682 ± 0.001 |
+| CO3133-rerun | yolo26m_refine_online | 123, 2026, 21 | 0.640 ± 0.015 | 0.804 ± 0.019 | 0.774 ± 0.017 | 0.619 ± 0.013 | 0.693 ± 0.012 |
 | CO3057 | faster_rcnn_co3057 | 42, 7, 21, 123, 2026 | 0.533 ± 0.021 | 0.721 ± 0.015 | 0.660 ± 0.034 | 0.525 ± 0.026 | 0.670 ± 0.019 |
 | CO3057 | yolo26m_co3057 | 42, 7, 21, 123, 2026 | 0.630 ± 0.017 | 0.791 ± 0.018 | 0.758 ± 0.019 | - | 0.689 ± 0.016 |
 
 ## Paired effect of P3 refinement (refine - baseline, same seed)
 
-| Augmentation | Split / metric | Per seed | Mean |
+| Augmentation | Split / metric | Per seed | Mean ± 95% CI | Seeds up |
+|---|---|---|---|---|
+| offline | val_mAP50-95 | s7: +0.023, s21: -0.005, s42: +0.018 | +0.012 ± 0.037 | 2/3 |
+| offline | val_AP_small | s7: -0.003, s21: -0.001, s42: -0.003 | -0.002 ± 0.004 | 0/3 |
+| offline | test_mAP50-95 | s7: +0.033, s21: -0.003, s42: -0.005 | +0.008 ± 0.053 | 1/3 |
+| offline | test_AP_small | s7: +0.065, s21: +0.027, s42: +0.013 | +0.035 ± 0.067 | 3/3 |
+| online | val_mAP50-95 | s7: -0.003, s21: -0.028, s42: -0.006, s123: +0.020, s2026: -0.018 | -0.007 ± 0.022 | 1/5 |
+| online | val_AP_small | s7: +0.009, s21: -0.026, s42: +0.015, s123: +0.002, s2026: -0.025 | -0.005 ± 0.024 | 3/5 |
+| online | test_mAP50-95 | s7: +0.013, s21: -0.075, s42: +0.016, s123: +0.013, s2026: -0.014 | -0.009 ± 0.048 | 3/5 |
+| online | test_AP_small | s7: +0.050, s21: -0.068, s42: +0.016, s123: +0.022, s2026: -0.022 | -0.000 ± 0.057 | 3/5 |
+
+## Same-seed reruns (run-to-run variation)
+
+Same commit, libraries, data, weights, seed and GPU type; `CO3133-rerun` rows are not used above.
+
+| Group | Seed | mAP first / second | AP_small first / second |
 |---|---|---|---|
-| offline | val_mAP50-95 | s7: +0.023, s42: +0.018 | +0.021 |
-| offline | val_AP_small | s7: -0.003, s42: -0.003 | -0.003 |
-| offline | test_mAP50-95 | s7: +0.033, s42: -0.005 | +0.014 |
-| offline | test_AP_small | s7: +0.065, s42: +0.013 | +0.039 |
-| online | val_mAP50-95 | s7: -0.003, s42: -0.006 | -0.005 |
-| online | val_AP_small | s7: +0.009, s42: +0.015 | +0.012 |
-| online | test_mAP50-95 | s7: +0.013, s42: +0.016 | +0.015 |
-| online | test_AP_small | s7: +0.050, s42: +0.016 | +0.033 |
+| yolo26m_baseline_online | 123 | 0.616 / 0.628 | 0.587 / 0.612 |
+| yolo26m_refine_online | 123 | 0.629 / 0.630 | 0.609 / 0.617 |
+| yolo26m_baseline_online | 2026 | 0.646 / 0.621 | 0.621 / 0.603 |
+| yolo26m_refine_online | 2026 | 0.632 / 0.633 | 0.598 / 0.606 |
+| yolo26m_refine_online | 21 | 0.590 / 0.657 | 0.570 / 0.633 |
+
+Standard deviation between identical runs: mAP 0.023, AP_small 0.022.
+Online paired effect with duplicated cells averaged, test_mAP50-95: -0.001 ± 0.029.
+Online paired effect with duplicated cells averaged, test_AP_small: +0.007 ± 0.040.
 
 The `faster_rcnn_offline` runs used a 0.05 score threshold and 20 epochs; every other row uses 0.001.
 
