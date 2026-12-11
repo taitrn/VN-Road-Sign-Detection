@@ -1,14 +1,14 @@
 # VN-Road-Sign-Detection
 
-Vietnamese road-sign detection for CO3133 Deep Learning (VNTS, 52 classes), with a focus on **small signs**: about 76% of the test boxes are smaller than 32×32 px on the 640×640 input.
+Vietnamese road-sign detection for CO3133 Deep Learning (VNTS, 52 classes), with a focus on **small signs**: about 67% of the test boxes are smaller than 32×32 px on the 640×640 input.
 
 - **Model contribution:** a residual P3 refinement branch for YOLO26m (`vn_tsd/pipelines/yolo/refine.py`): depthwise 3×3, pointwise bottleneck, BatchNorm, and a learned scale initialized at 0.05.
 - **Research question:** does refining the highest-resolution feature map improve small-sign AP (AP_small) at the same training budget, and does the effect survive Mosaic and geometric jitter?
-- **Design:** a paired 2×2 factorial (refinement × online augmentation) over shared seeds.
+- **Design:** a paired 2×2 factorial (refinement × online augmentation) over five shared seeds, on a split by scene.
 - **References:** unmodified YOLO26m and Faster R-CNN ResNet-50 FPN, scored by the same pycocotools evaluator.
-- **Finding:** refinement gives no reliable gain. With augmentation the paired change is −0.9 ± 4.8 mAP and −0.0 ± 5.7 AP_small (five seeds, 95% interval); identical reruns differ by up to 6.7 mAP. Online augmentation adds 9.6 ± 1.7 mAP.
+- **Finding:** refinement gives no gain. The paired change in test AP_small is −1.6 ± 3.8 points with augmentation and +0.6 ± 3.2 without (five seeds, 95% interval). The split matters far more: on the 24 common classes, AP of YOLO26m with augmentation is 63.5 on the earlier hash-based split and 40.8 on the split by scene.
 - **Report:** [report/main.pdf](report/main.pdf) (Springer LNCS).
-- **Results:** [results/summary.md](results/summary.md), with every W&B run ID in [results/runs.csv](results/runs.csv).
+- **Results:** [results/scene/summary.md](results/scene/summary.md) and [per run](results/scene/runs.csv). The earlier runs on the hash-based split are in [results/summary.md](results/summary.md), with W&B run IDs in [results/runs.csv](results/runs.csv).
 - **Reused code and results** are listed in [docs/REUSED_COMPONENTS.md](docs/REUSED_COMPONENTS.md).
 
 ## Organization
@@ -28,7 +28,7 @@ Preserve shared class IDs and splits.
 
 These come from the team README on `main` and `configs/shared.yaml`. Change them only with the other pipeline team.
 
-- W&B is mandatory: team `HCMUT_DL`, project `BTL`. A key that cannot write there stops the run; there is no fallback entity.
+- W&B is mandatory for runs started by hand (the final Kaggle sessions log to files in `results/scene/` instead): team `HCMUT_DL`, project `BTL`. A key that cannot write there stops the run; there is no fallback entity.
 - Run name on W&B: `{pipeline}_s{seed}_ep{epochs}_bs{batch_size}[_online]_{hash8}`, e.g. `yolo26m_s42_ep50_bs8_a1b2c3d4`. `_online` only when online preprocessing is on. YOLO variants (baseline/refine, online/offline) are W&B tags, not name tokens.
 - Training ends with automatic test evaluation; `tools/run_eval` also runs it on its own.
 - Seeds: search with 42; after locking the config, run 7, 21, 123, 2026 and report mean and standard deviation.
@@ -129,9 +129,11 @@ It reports the same metrics through the same evaluator and the same score thresh
 ### Order of execution
 
 1. `02_preprocess_offline` (or download the processed cache), then `01_data_analysis`.
-2. `04_train_yolo26m` with `MODE = "factorial"`: the 16-run matrix, analysis and latency benchmark.
-3. `03_train_faster_rcnn`.
-4. `python -m tools.collect_results`.
+2. `python -m tools.scene_split build ...` (see Data access): the split used for the final results.
+3. `python tools/kaggle_final_runs.py --job ...`: 20 YOLO26m and 6 Faster R-CNN runs, latency and degraded-image tests.
+4. `python -m tools.import_final_runs --sessions DIR`, then the commands in `report/README.md`.
+
+Notebooks `03_train_faster_rcnn` and `04_train_yolo26m` hold the earlier experiment on the hash-based split.
 
 ## Checkpoints
 

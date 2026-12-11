@@ -22,7 +22,7 @@ Authors: Trần Anh Tài, Nguyễn Thanh Bình, Nguyễn Mạnh Tuấn, Trương
 - `vn_tsd/pipelines/yolo/`: P3 refinement module (the model contribution), trainer, experiment matrix, evaluation.
 - `vn_tsd/pipelines/faster_rcnn/`: Faster R-CNN training and evaluation.
 - `vn_tsd/eval/`: shared pycocotools evaluator with AP by object size.
-- `tools/collect_results.py`, `tools/error_analysis.py`, `tools/report_assets.py`, `tools/robustness.py`, `tools/leakage_check.py`, `demo/`, tests and notebooks 03-04.
+- `tools/collect_results.py`, `tools/error_analysis.py`, `tools/report_assets.py`, `tools/robustness.py`, `tools/leakage_check.py`, `tools/scene_split.py` (split by scene and its audit), `tools/kaggle_final_runs.py`, `tools/import_final_runs.py`, `tools/scene_sensitivity.py`, `demo/`, tests and notebooks 03-04.
 
 ## Data
 
