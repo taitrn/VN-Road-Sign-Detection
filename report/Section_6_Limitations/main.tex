@@ -2,7 +2,7 @@
 \begin{itemize}
 \item \textbf{Few scenes.} The test set has 473 images but only 15 scenes and 28 of the 52 classes. Scores for single classes are uncertain, and 24 classes are not measured. The automatic grouping could still split a place in two.
 \item \textbf{Choice of the recipe.} The training settings were chosen on the hash-based split, whose training and validation images include some new test images. We did not tune them again. This concerns the recipe, not the weights.
-\item \textbf{Statistical power.} With five seeds the intervals of the paired AP$_S$ effect are $\pm3$ to $\pm4$ points. This argues against a large gain, but 1--2 points remain possible.
+\item \textbf{Statistical power.} With five seeds the intervals of the paired AP$_S$ effect are $\pm3$ to $\pm4$ points. This argues against a large gain, not against 1--2 points.
 \item \textbf{Single design.} We tested one branch at one neck position with one initial scale. Other designs may behave differently. We did not run a stride-4 head, larger inputs or sliced inference and claim no advantage over them.
 \item \textbf{Data.} Boxes below 8 pixels were removed from all splits, so the results say nothing about smaller signs. Most images show clear daytime scenes.
 The degradations are synthetic and do not replace real night or rain images.

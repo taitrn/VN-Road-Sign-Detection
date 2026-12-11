@@ -71,7 +71,7 @@ mAP with augmentation then varies between 34.9 and 41.4, so absolute scores depe
 negative in all 15 cases ($-0.6$ to $-1.6$ mAP, $-0.9$ to $-2.7$ AP$_S$), so no single scene hides a benefit.
 
 \textbf{Comparison with Faster R-CNN (Q5).} YOLO26m is ahead by $8.6\pm2.3$ mAP points without and $9.9\pm6.4$ with augmentation over the three common seeds. Faster R-CNN has the higher
-AR$_{100}$ (55--56\% against 41--44\%): among its 100 candidates per image it covers more signs, but it ranks and classifies them worse. The gap also contains recipe differences, as noted above.
+AR$_{100}$ (55--56\% against 41--44\%): it covers more signs but ranks and classifies them worse. Faster R-CNN was scored in FP16 and YOLO26m in FP32; in FP32 the augmented seed-42 model loses 0.3 points of mAP and 4.7 of AR$_{100}$, and the order stays the same.
 
 \subsection{Harder Conditions}
 \label{sec:robust}
@@ -86,9 +86,8 @@ levels, and reduced resolution means downsampling followed by upsampling. Last c
 
 \textbf{Degraded images (Q6).} The data contain mostly sharp daytime images, so we simulate harder conditions on the saved checkpoints without
 retraining (Table~\ref{tab:robust}). Mild blur and lower resolution cost the baseline 1--4 mAP points and 2--6 points of AP$_S$, as expected for signs
-that cover few pixels. Strong blur and low brightness remove about a third of mAP. The detectors are most fragile to pixel noise: at $\sigma=10$, which hardly disturbs a human
-viewer, mAP falls from 36.4 to 26.1, and at $\sigma=25$ detection fails. Our online augmentation is only geometric, so photometric augmentation is the obvious next
-step. Refinement does not change this picture. Its interval excludes zero only at $\sigma=25$, where both models are close to zero AP, and this is one of nine conditions.
+that cover few pixels. Strong blur and low brightness remove about a third of mAP. The detectors are most fragile to pixel noise: at $\sigma=10$, mAP falls from 36.4 to 26.1, and at $\sigma=25$ detection fails. Our online augmentation is only geometric, so photometric augmentation is the obvious next
+step. Refinement does not change this: its interval excludes zero only at $\sigma=25$, with both models near zero AP.
 
 \textbf{Rare classes.} We group the 28 test classes by their number of training boxes. With augmentation, the mean AP over five seeds is 0.1 for the baseline and 0.9 with refinement for the seven classes
 with fewer than 30 boxes, 40.7 and 37.5 for the 10 classes with 30--150, and 55.7 and 55.4 for the 11 classes above. Rare classes are thus not recognized in new scenes, which limits mAP.
