@@ -9,8 +9,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from vn_tsd.data.preprocess_online import describe_online_preprocess, resolve_online_preprocess
-from vn_tsd.eval.coco_eval import torchvision_coco_metrics
-from vn_tsd.eval.metrics import summarize
+from vn_tsd.eval.metrics import evaluate_torchvision, summarize
 from vn_tsd.pipelines.base import BasePipeline
 from vn_tsd.pipelines.faster_rcnn.model import NUM_FOREGROUND_CLASSES
 from vn_tsd.runtime.batch import per_rank_batch, world_size
@@ -649,7 +648,12 @@ def _init_wandb(cfg: dict[str, Any], pipeline_name: str, run_dir: Path, is_main:
     project = project_cfg.get("wandb_project", "BTL")
     base_url = project_cfg.get("wandb_base_url")
     if base_url and not os.environ.get("WANDB_BASE_URL"):
-        os.environ["WANDB_BASE_URL"] = str(base_url)
+        base_url_str = str(base_url).rstrip("/")
+        # Forge's web portal URL hangs wandb.init; W&B API endpoint is api.wandb.ai.
+        if base_url_str == "https://forge.coreweave.com":
+            base_url_str = "https://api.wandb.ai"
+        os.environ["WANDB_BASE_URL"] = base_url_str
+    os.environ.setdefault("WANDB_INIT_TIMEOUT", "300")
 
     run_name = _resolve_wandb_run_name(cfg, pipeline_name, run_dir)
     try:
@@ -771,6 +775,8 @@ class FasterRCNNPipeline(BasePipeline):
         import torch.distributed as dist
         from torch.nn.parallel import DistributedDataParallel as DDP
 
+        from vn_tsd.pipelines.faster_rcnn.model import NUM_MODEL_CLASSES
+
         raw_model = model.module if isinstance(model, DDP) else model
         amp_enabled = bool(use_amp) and device.type == "cuda"
         local_loss_sum = 0.0
@@ -845,14 +851,12 @@ class FasterRCNNPipeline(BasePipeline):
             all_preds = local_preds
             all_targets = local_targets
 
-        # Same pycocotools evaluator as YOLO26m, including AP by object size.
-        scored = torchvision_coco_metrics(all_preds, all_targets, NUM_FOREGROUND_CLASSES)
-        return val_loss, {
-            **scored["metrics"],
-            "extended": scored["extended"],
-            "lowest_ap_classes": scored["lowest_ap_classes"],
-            "evaluator": scored["evaluator"],
-        }
+        detailed = evaluate_torchvision(
+            predictions=all_preds,
+            targets=all_targets,
+            num_classes=NUM_MODEL_CLASSES,
+        )
+        return val_loss, detailed
 
     def evaluate(
         self,
@@ -917,14 +921,7 @@ class FasterRCNNPipeline(BasePipeline):
             "checkpoint": str(ckpt_file),
             "eval_loss": round(eval_loss, 6),
             **summary,
-            "extended": detailed["extended"],
-            "lowest_ap_classes": detailed["lowest_ap_classes"],
-            "evaluator": detailed["evaluator"],
-            "postprocessing": {
-                "score_thresh": float(self.cfg.get("model", {}).get("box_score_thresh", 0.05)),
-                "nms_thresh": float(self.cfg.get("model", {}).get("box_nms_thresh", 0.5)),
-                "detections_per_img": int(self.cfg.get("model", {}).get("box_detections_per_img", 100)),
-            },
+            "per_class_AP50": detailed.get("per_class_AP50", {}),
         }
         self.run_dir.mkdir(parents=True, exist_ok=True)
         (self.run_dir / f"eval_{target_split}.json").write_text(
@@ -1096,10 +1093,7 @@ class FasterRCNNPipeline(BasePipeline):
                 val_summary = summarize(detailed_val)
                 current_lr = float(optimizer.param_groups[0]["lr"])
 
-                primary_raw = val_summary.get(primary_metric)
-                if primary_raw is None:
-                    raise ValueError(f"Validation metric {primary_metric!r} is unavailable")
-                primary_val = float(primary_raw)
+                primary_val = float(val_summary.get(primary_metric, val_summary["mAP50-95"]))
                 is_best = primary_val > best_score
                 if is_best:
                     best_score = primary_val
@@ -1192,7 +1186,6 @@ class FasterRCNNPipeline(BasePipeline):
                         )
                         test_summary = summarize(test_res)
                         final_metrics["test"] = test_summary
-                        final_metrics["test_extended"] = test_res["extended"]
                         final_metrics.update(test_summary)
                         if wandb_run is not None:
                             wandb_run.log(
@@ -1201,12 +1194,6 @@ class FasterRCNNPipeline(BasePipeline):
                                     "test/mAP50": test_summary["mAP50"],
                                     "test/mAP75": test_summary["mAP75"],
                                     "test/AR100": test_summary["AR100"],
-                                    **{
-                                        f"test/{key}": value
-                                        for key, value in test_res["extended"].items()
-                                        if key in ("AP_small", "AR100_small", "mAP_medium", "mAP_large")
-                                        and value is not None
-                                    },
                                 }
                             )
 
@@ -1214,11 +1201,35 @@ class FasterRCNNPipeline(BasePipeline):
                     json.dumps(final_metrics, indent=2), encoding="utf-8"
                 )
 
-                if wandb_run is not None:
-                    wandb_run.finish()
-
+                zip_path: Path | None = None
                 if bool(self.cfg.get("outputs", {}).get("zip_after_train", True)):
-                    zip_run_dir(self.run_dir)
+                    zip_path = zip_run_dir(self.run_dir)
+
+                if wandb_run is not None:
+                    try:
+                        import wandb
+
+                        art = wandb.Artifact(
+                            name=wandb_run.name or self.run_dir.name,
+                            type="model",
+                        )
+                        for rel_path in (
+                            "checkpoints/checkpoint_best.pt",
+                            "metrics.json",
+                            f"eval_{eval_cfg.get('split', 'test')}.json",
+                            "history.json",
+                            "resolved_config.yaml",
+                            "figures/training_curves.png",
+                        ):
+                            p = self.run_dir / rel_path
+                            if p.is_file():
+                                art.add_file(str(p), name=rel_path)
+                        if zip_path is not None and zip_path.is_file():
+                            art.add_file(str(zip_path), name=zip_path.name)
+                        wandb_run.log_artifact(art)
+                    except Exception as exc:
+                        print(f"[wandb] artifact upload skipped ({exc})")
+                    wandb_run.finish()
 
             return final_metrics
         finally:
