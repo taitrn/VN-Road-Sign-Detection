@@ -24,6 +24,11 @@ Authors: Trần Anh Tài, Nguyễn Thanh Bình, Nguyễn Mạnh Tuấn, Trương
 - `vn_tsd/eval/`: shared pycocotools evaluator with AP by object size.
 - `tools/collect_results.py`, `demo/`, tests and notebooks 03-04.
 
+## Data
+
+[Vietnam Road Signs Dataset (VNTS)](https://www.kaggle.com/datasets/maitam/vietnamese-traffic-signs), Data Palpating Team, CC BY-SA 4.0.
+The processed images and the crops in `report/generated/examples.pdf` are derivatives under the same licence.
+
 ## Third-party libraries
 
 PyTorch and torchvision (BSD-3-Clause), Ultralytics YOLO26 code and weights (AGPL-3.0), pycocotools (BSD-2-Clause).

@@ -87,7 +87,7 @@ def coco_metrics(ground_truth: dict[str, Any], predictions: list[dict[str, Any]]
                               n_gt_small=len(small), n_gt_medium=len(medium), n_gt_large=len(large),
                               classes_with_small_gt=len({a["category_id"] for a in small}),
                               classes_with_gt=len({a["category_id"] for a in annotations})),
-                lowest_ap_classes=lowest_ap_classes,
+                per_class=per_class, lowest_ap_classes=lowest_ap_classes,
                 evaluator=evaluator_metadata())
 
 

@@ -1,0 +1,1125 @@
+{
+  "split_sha256": "3e02b6face375fcbcf441455970e515a4c5350e1638bd76c01ee6d7d62c6d7bb",
+  "runs": {
+    "yolo_baseline_on_s123": {
+      "min_score": 0.25,
+      "by_size": {
+        "<16^2": {
+          "correct": 251,
+          "wrong_class": 14,
+          "missed": 30
+        },
+        "16^2-32^2": {
+          "correct": 267,
+          "wrong_class": 18,
+          "missed": 52
+        },
+        ">=32^2": {
+          "correct": 163,
+          "wrong_class": 16,
+          "missed": 18
+        }
+      },
+      "false_positives": 46,
+      "images_without_error": 227,
+      "images": 371,
+      "confusions": [
+        {
+          "true": "W.201b",
+          "predicted": "W.201a",
+          "count": 21
+        },
+        {
+          "true": "W.201b",
+          "predicted": "W.207",
+          "count": 10
+        },
+        {
+          "true": "P.103a",
+          "predicted": "P.123a",
+          "count": 6
+        },
+        {
+          "true": "P.117*",
+          "predicted": "P.124d",
+          "count": 3
+        },
+        {
+          "true": "R.415a",
+          "predicted": "Camera",
+          "count": 2
+        },
+        {
+          "true": "P.117*",
+          "predicted": "P.127*40",
+          "count": 1
+        },
+        {
+          "true": "P.106a*Xe tải",
+          "predicted": "P.139",
+          "count": 1
+        },
+        {
+          "true": "Camera",
+          "predicted": "R.415a",
+          "count": 1
+        },
+        {
+          "true": "P.106a*Xe tải",
+          "predicted": "P.127*40",
+          "count": 1
+        },
+        {
+          "true": "W.207",
+          "predicted": "W.225",
+          "count": 1
+        },
+        {
+          "true": "P.130",
+          "predicted": "P.131a",
+          "count": 1
+        }
+      ],
+      "predictions_sha256": "e54805ac5cbe92bd28b56ca0798a7770f870c5fdb566887b1d194e1bbdb05b35",
+      "metrics": {
+        "mAP50-95": 0.6278493466512768,
+        "mAP50": 0.7862690918813612,
+        "mAP75": 0.7501808439073318,
+        "AR100": 0.68099708361926
+      },
+      "AP_small": 0.6119110948889107,
+      "per_class": [
+        {
+          "code": "W.239b*",
+          "ap": 0.0,
+          "boxes": 1
+        },
+        {
+          "code": "W.201b",
+          "ap": 0.026733,
+          "boxes": 36
+        },
+        {
+          "code": "P.103a",
+          "ap": 0.071287,
+          "boxes": 13
+        },
+        {
+          "code": "P.117*",
+          "ap": 0.089109,
+          "boxes": 11
+        },
+        {
+          "code": "Camera",
+          "ap": 0.165554,
+          "boxes": 20
+        },
+        {
+          "code": "P.124d",
+          "ap": 0.211221,
+          "boxes": 10
+        },
+        {
+          "code": "S.505a*Xe máy",
+          "ap": 0.260479,
+          "boxes": 14
+        },
+        {
+          "code": "W.203b",
+          "ap": 0.273762,
+          "boxes": 3
+        },
+        {
+          "code": "P.102",
+          "ap": 0.534221,
+          "boxes": 11
+        },
+        {
+          "code": "P.106a*Xe tải",
+          "ap": 0.546931,
+          "boxes": 8
+        },
+        {
+          "code": "R.302a",
+          "ap": 0.550895,
+          "boxes": 10
+        },
+        {
+          "code": "W.246a",
+          "ap": 0.629483,
+          "boxes": 4
+        },
+        {
+          "code": "W.207",
+          "ap": 0.631495,
+          "boxes": 30
+        },
+        {
+          "code": "P.107",
+          "ap": 0.643396,
+          "boxes": 26
+        },
+        {
+          "code": "R.415a",
+          "ap": 0.668632,
+          "boxes": 7
+        },
+        {
+          "code": "P.131a",
+          "ap": 0.69593,
+          "boxes": 90
+        },
+        {
+          "code": "W.221b",
+          "ap": 0.697171,
+          "boxes": 46
+        },
+        {
+          "code": "P.129",
+          "ap": 0.72546,
+          "boxes": 14
+        },
+        {
+          "code": "P.123b",
+          "ap": 0.72978,
+          "boxes": 19
+        },
+        {
+          "code": "W.201a",
+          "ap": 0.761209,
+          "boxes": 8
+        },
+        {
+          "code": "P.124a*",
+          "ap": 0.766778,
+          "boxes": 31
+        },
+        {
+          "code": "I.407a",
+          "ap": 0.775248,
+          "boxes": 9
+        },
+        {
+          "code": "S.505a*Xe tải",
+          "ap": 0.779043,
+          "boxes": 8
+        },
+        {
+          "code": "P.127*40",
+          "ap": 0.782204,
+          "boxes": 48
+        },
+        {
+          "code": "W.224",
+          "ap": 0.790986,
+          "boxes": 55
+        },
+        {
+          "code": "R.303",
+          "ap": 0.8,
+          "boxes": 1
+        },
+        {
+          "code": "W.203c",
+          "ap": 0.8,
+          "boxes": 1
+        },
+        {
+          "code": "W.205b",
+          "ap": 0.8,
+          "boxes": 3
+        },
+        {
+          "code": "P.130",
+          "ap": 0.806385,
+          "boxes": 120
+        },
+        {
+          "code": "P.111",
+          "ap": 0.825449,
+          "boxes": 60
+        },
+        {
+          "code": "W.245a",
+          "ap": 0.834994,
+          "boxes": 38
+        },
+        {
+          "code": "B.8a",
+          "ap": 0.837265,
+          "boxes": 17
+        },
+        {
+          "code": "P.137",
+          "ap": 0.849835,
+          "boxes": 8
+        },
+        {
+          "code": "I.434a",
+          "ap": 0.850495,
+          "boxes": 4
+        },
+        {
+          "code": "P.139",
+          "ap": 0.862871,
+          "boxes": 4
+        },
+        {
+          "code": "P.123a",
+          "ap": 0.903168,
+          "boxes": 13
+        },
+        {
+          "code": "P.127*60",
+          "ap": 0.905888,
+          "boxes": 22
+        },
+        {
+          "code": "P.127*80",
+          "ap": 0.974917,
+          "boxes": 6
+        }
+      ]
+    },
+    "yolo_refine_on_s123": {
+      "min_score": 0.25,
+      "by_size": {
+        "<16^2": {
+          "correct": 237,
+          "wrong_class": 25,
+          "missed": 33
+        },
+        "16^2-32^2": {
+          "correct": 268,
+          "wrong_class": 18,
+          "missed": 51
+        },
+        ">=32^2": {
+          "correct": 163,
+          "wrong_class": 12,
+          "missed": 22
+        }
+      },
+      "false_positives": 50,
+      "images_without_error": 225,
+      "images": 371,
+      "confusions": [
+        {
+          "true": "W.201b",
+          "predicted": "W.201a",
+          "count": 26
+        },
+        {
+          "true": "P.130",
+          "predicted": "P.131a",
+          "count": 9
+        },
+        {
+          "true": "P.103a",
+          "predicted": "P.123a",
+          "count": 8
+        },
+        {
+          "true": "W.201b",
+          "predicted": "W.207",
+          "count": 6
+        },
+        {
+          "true": "Camera",
+          "predicted": "R.415a",
+          "count": 2
+        },
+        {
+          "true": "P.123a",
+          "predicted": "B.8a",
+          "count": 1
+        },
+        {
+          "true": "W.203b",
+          "predicted": "W.233",
+          "count": 1
+        },
+        {
+          "true": "W.239b*",
+          "predicted": "W.225",
+          "count": 1
+        },
+        {
+          "true": "W.221b",
+          "predicted": "P.131a",
+          "count": 1
+        }
+      ],
+      "predictions_sha256": "313d14160227cf8730573442b077d80d2d78860d8d3490eaa1dbd7ffc066456c",
+      "metrics": {
+        "mAP50-95": 0.6300103668032776,
+        "mAP50": 0.7901883588678614,
+        "mAP75": 0.767863986396404,
+        "AR100": 0.6902453631899098
+      },
+      "AP_small": 0.6167817070384775,
+      "per_class": [
+        {
+          "code": "P.117*",
+          "ap": 0.0,
+          "boxes": 11
+        },
+        {
+          "code": "W.239b*",
+          "ap": 0.0,
+          "boxes": 1
+        },
+        {
+          "code": "W.201b",
+          "ap": 0.026733,
+          "boxes": 36
+        },
+        {
+          "code": "P.103a",
+          "ap": 0.142574,
+          "boxes": 13
+        },
+        {
+          "code": "S.505a*Xe máy",
+          "ap": 0.288869,
+          "boxes": 14
+        },
+        {
+          "code": "W.203b",
+          "ap": 0.311551,
+          "boxes": 3
+        },
+        {
+          "code": "Camera",
+          "ap": 0.40337,
+          "boxes": 20
+        },
+        {
+          "code": "P.124d",
+          "ap": 0.438001,
+          "boxes": 10
+        },
+        {
+          "code": "W.201a",
+          "ap": 0.506002,
+          "boxes": 8
+        },
+        {
+          "code": "R.302a",
+          "ap": 0.545584,
+          "boxes": 10
+        },
+        {
+          "code": "P.106a*Xe tải",
+          "ap": 0.551221,
+          "boxes": 8
+        },
+        {
+          "code": "P.102",
+          "ap": 0.586978,
+          "boxes": 11
+        },
+        {
+          "code": "R.415a",
+          "ap": 0.607867,
+          "boxes": 7
+        },
+        {
+          "code": "W.246a",
+          "ap": 0.654983,
+          "boxes": 4
+        },
+        {
+          "code": "W.207",
+          "ap": 0.655317,
+          "boxes": 30
+        },
+        {
+          "code": "P.107",
+          "ap": 0.656186,
+          "boxes": 26
+        },
+        {
+          "code": "P.131a",
+          "ap": 0.686675,
+          "boxes": 90
+        },
+        {
+          "code": "R.303",
+          "ap": 0.7,
+          "boxes": 1
+        },
+        {
+          "code": "W.221b",
+          "ap": 0.705505,
+          "boxes": 46
+        },
+        {
+          "code": "P.123b",
+          "ap": 0.728672,
+          "boxes": 19
+        },
+        {
+          "code": "P.129",
+          "ap": 0.738339,
+          "boxes": 14
+        },
+        {
+          "code": "P.130",
+          "ap": 0.752245,
+          "boxes": 120
+        },
+        {
+          "code": "B.8a",
+          "ap": 0.764245,
+          "boxes": 17
+        },
+        {
+          "code": "S.505a*Xe tải",
+          "ap": 0.765877,
+          "boxes": 8
+        },
+        {
+          "code": "W.224",
+          "ap": 0.781672,
+          "boxes": 55
+        },
+        {
+          "code": "I.407a",
+          "ap": 0.783045,
+          "boxes": 9
+        },
+        {
+          "code": "W.203c",
+          "ap": 0.8,
+          "boxes": 1
+        },
+        {
+          "code": "P.124a*",
+          "ap": 0.800633,
+          "boxes": 31
+        },
+        {
+          "code": "P.127*40",
+          "ap": 0.806609,
+          "boxes": 48
+        },
+        {
+          "code": "W.245a",
+          "ap": 0.809995,
+          "boxes": 38
+        },
+        {
+          "code": "W.205b",
+          "ap": 0.816832,
+          "boxes": 3
+        },
+        {
+          "code": "P.111",
+          "ap": 0.822113,
+          "boxes": 60
+        },
+        {
+          "code": "P.137",
+          "ap": 0.82401,
+          "boxes": 8
+        },
+        {
+          "code": "I.434a",
+          "ap": 0.838614,
+          "boxes": 4
+        },
+        {
+          "code": "P.139",
+          "ap": 0.869059,
+          "boxes": 4
+        },
+        {
+          "code": "P.123a",
+          "ap": 0.881556,
+          "boxes": 13
+        },
+        {
+          "code": "P.127*60",
+          "ap": 0.92966,
+          "boxes": 22
+        },
+        {
+          "code": "P.127*80",
+          "ap": 0.959802,
+          "boxes": 6
+        }
+      ]
+    },
+    "yolo_baseline_on_s2026": {
+      "min_score": 0.25,
+      "by_size": {
+        "<16^2": {
+          "correct": 233,
+          "wrong_class": 17,
+          "missed": 45
+        },
+        "16^2-32^2": {
+          "correct": 260,
+          "wrong_class": 34,
+          "missed": 43
+        },
+        ">=32^2": {
+          "correct": 165,
+          "wrong_class": 13,
+          "missed": 19
+        }
+      },
+      "false_positives": 72,
+      "images_without_error": 211,
+      "images": 371,
+      "confusions": [
+        {
+          "true": "W.201b",
+          "predicted": "W.201a",
+          "count": 17
+        },
+        {
+          "true": "W.221b",
+          "predicted": "W.245a",
+          "count": 11
+        },
+        {
+          "true": "P.103a",
+          "predicted": "P.123a",
+          "count": 10
+        },
+        {
+          "true": "P.131a",
+          "predicted": "P.130",
+          "count": 9
+        },
+        {
+          "true": "P.124d",
+          "predicted": "P.123a",
+          "count": 4
+        },
+        {
+          "true": "W.201b",
+          "predicted": "W.207",
+          "count": 4
+        },
+        {
+          "true": "P.117*",
+          "predicted": "P.127*40",
+          "count": 2
+        },
+        {
+          "true": "P.124d",
+          "predicted": "P.103a",
+          "count": 1
+        },
+        {
+          "true": "P.117*",
+          "predicted": "P.124d",
+          "count": 1
+        },
+        {
+          "true": "P.123a",
+          "predicted": "B.8a",
+          "count": 1
+        },
+        {
+          "true": "W.239b*",
+          "predicted": "W.245a",
+          "count": 1
+        },
+        {
+          "true": "P.106a*Xe tải",
+          "predicted": "P.103a",
+          "count": 1
+        }
+      ],
+      "predictions_sha256": "032c09e17836c4ef07ae0742cec22bd45cb61b50b49544eae94cbc5b9905f4db",
+      "metrics": {
+        "mAP50-95": 0.6207914275097419,
+        "mAP50": 0.790793150622937,
+        "mAP75": 0.7492090888534315,
+        "AR100": 0.6824471801157396
+      },
+      "AP_small": 0.6029780816234268,
+      "per_class": [
+        {
+          "code": "P.117*",
+          "ap": 0.0,
+          "boxes": 11
+        },
+        {
+          "code": "W.239b*",
+          "ap": 0.0,
+          "boxes": 1
+        },
+        {
+          "code": "W.201b",
+          "ap": 0.029703,
+          "boxes": 36
+        },
+        {
+          "code": "P.124d",
+          "ap": 0.11669,
+          "boxes": 10
+        },
+        {
+          "code": "P.103a",
+          "ap": 0.121452,
+          "boxes": 13
+        },
+        {
+          "code": "S.505a*Xe máy",
+          "ap": 0.155182,
+          "boxes": 14
+        },
+        {
+          "code": "P.102",
+          "ap": 0.487579,
+          "boxes": 11
+        },
+        {
+          "code": "P.107",
+          "ap": 0.494091,
+          "boxes": 26
+        },
+        {
+          "code": "W.221b",
+          "ap": 0.503057,
+          "boxes": 46
+        },
+        {
+          "code": "R.302a",
+          "ap": 0.513131,
+          "boxes": 10
+        },
+        {
+          "code": "P.106a*Xe tải",
+          "ap": 0.522112,
+          "boxes": 8
+        },
+        {
+          "code": "Camera",
+          "ap": 0.547433,
+          "boxes": 20
+        },
+        {
+          "code": "W.246a",
+          "ap": 0.61866,
+          "boxes": 4
+        },
+        {
+          "code": "P.129",
+          "ap": 0.621739,
+          "boxes": 14
+        },
+        {
+          "code": "R.415a",
+          "ap": 0.641632,
+          "boxes": 7
+        },
+        {
+          "code": "P.131a",
+          "ap": 0.642269,
+          "boxes": 90
+        },
+        {
+          "code": "S.505a*Xe tải",
+          "ap": 0.728041,
+          "boxes": 8
+        },
+        {
+          "code": "W.207",
+          "ap": 0.732598,
+          "boxes": 30
+        },
+        {
+          "code": "W.201a",
+          "ap": 0.735479,
+          "boxes": 8
+        },
+        {
+          "code": "W.224",
+          "ap": 0.739452,
+          "boxes": 55
+        },
+        {
+          "code": "I.407a",
+          "ap": 0.743944,
+          "boxes": 9
+        },
+        {
+          "code": "P.123a",
+          "ap": 0.744232,
+          "boxes": 13
+        },
+        {
+          "code": "P.123b",
+          "ap": 0.748045,
+          "boxes": 19
+        },
+        {
+          "code": "P.137",
+          "ap": 0.769527,
+          "boxes": 8
+        },
+        {
+          "code": "P.127*40",
+          "ap": 0.78368,
+          "boxes": 48
+        },
+        {
+          "code": "P.130",
+          "ap": 0.788217,
+          "boxes": 120
+        },
+        {
+          "code": "W.245a",
+          "ap": 0.791341,
+          "boxes": 38
+        },
+        {
+          "code": "R.303",
+          "ap": 0.8,
+          "boxes": 1
+        },
+        {
+          "code": "B.8a",
+          "ap": 0.80058,
+          "boxes": 17
+        },
+        {
+          "code": "P.124a*",
+          "ap": 0.808773,
+          "boxes": 31
+        },
+        {
+          "code": "W.205b",
+          "ap": 0.816832,
+          "boxes": 3
+        },
+        {
+          "code": "I.434a",
+          "ap": 0.825743,
+          "boxes": 4
+        },
+        {
+          "code": "P.111",
+          "ap": 0.827909,
+          "boxes": 60
+        },
+        {
+          "code": "W.203b",
+          "ap": 0.844224,
+          "boxes": 3
+        },
+        {
+          "code": "P.139",
+          "ap": 0.856436,
+          "boxes": 4
+        },
+        {
+          "code": "P.127*60",
+          "ap": 0.884682,
+          "boxes": 22
+        },
+        {
+          "code": "W.203c",
+          "ap": 0.9,
+          "boxes": 1
+        },
+        {
+          "code": "P.127*80",
+          "ap": 0.905611,
+          "boxes": 6
+        }
+      ]
+    },
+    "yolo_refine_on_s2026": {
+      "min_score": 0.25,
+      "by_size": {
+        "<16^2": {
+          "correct": 238,
+          "wrong_class": 14,
+          "missed": 43
+        },
+        "16^2-32^2": {
+          "correct": 266,
+          "wrong_class": 23,
+          "missed": 48
+        },
+        ">=32^2": {
+          "correct": 168,
+          "wrong_class": 11,
+          "missed": 18
+        }
+      },
+      "false_positives": 76,
+      "images_without_error": 218,
+      "images": 371,
+      "confusions": [
+        {
+          "true": "W.201b",
+          "predicted": "W.207",
+          "count": 16
+        },
+        {
+          "true": "W.201b",
+          "predicted": "W.201a",
+          "count": 6
+        },
+        {
+          "true": "P.103a",
+          "predicted": "P.123a",
+          "count": 5
+        },
+        {
+          "true": "P.130",
+          "predicted": "P.131a",
+          "count": 5
+        },
+        {
+          "true": "W.221b",
+          "predicted": "W.245a",
+          "count": 3
+        },
+        {
+          "true": "P.131a",
+          "predicted": "P.130",
+          "count": 2
+        },
+        {
+          "true": "Camera",
+          "predicted": "R.415a",
+          "count": 2
+        },
+        {
+          "true": "P.117*",
+          "predicted": "P.127*40",
+          "count": 1
+        },
+        {
+          "true": "W.239b*",
+          "predicted": "W.245a",
+          "count": 1
+        },
+        {
+          "true": "W.221b",
+          "predicted": "P.107",
+          "count": 1
+        },
+        {
+          "true": "P.117*",
+          "predicted": "P.107",
+          "count": 1
+        },
+        {
+          "true": "P.124a*",
+          "predicted": "P.127*40",
+          "count": 1
+        }
+      ],
+      "predictions_sha256": "e7fc3824677fe65583453bf08b7e919151e39e41066ff457a0babaaf9c365693",
+      "metrics": {
+        "mAP50-95": 0.6325419128008773,
+        "mAP50": 0.7967866628850895,
+        "mAP75": 0.7601081599142521,
+        "AR100": 0.6830637569987621
+      },
+      "AP_small": 0.6064357805450087,
+      "per_class": [
+        {
+          "code": "W.239b*",
+          "ap": 0.0,
+          "boxes": 1
+        },
+        {
+          "code": "P.117*",
+          "ap": 0.019802,
+          "boxes": 11
+        },
+        {
+          "code": "W.201b",
+          "ap": 0.026733,
+          "boxes": 36
+        },
+        {
+          "code": "P.124d",
+          "ap": 0.087129,
+          "boxes": 10
+        },
+        {
+          "code": "P.103a",
+          "ap": 0.150495,
+          "boxes": 13
+        },
+        {
+          "code": "S.505a*Xe máy",
+          "ap": 0.410174,
+          "boxes": 14
+        },
+        {
+          "code": "P.102",
+          "ap": 0.482973,
+          "boxes": 11
+        },
+        {
+          "code": "R.302a",
+          "ap": 0.508424,
+          "boxes": 10
+        },
+        {
+          "code": "P.106a*Xe tải",
+          "ap": 0.514356,
+          "boxes": 8
+        },
+        {
+          "code": "W.203b",
+          "ap": 0.531683,
+          "boxes": 3
+        },
+        {
+          "code": "Camera",
+          "ap": 0.533772,
+          "boxes": 20
+        },
+        {
+          "code": "P.107",
+          "ap": 0.594017,
+          "boxes": 26
+        },
+        {
+          "code": "W.246a",
+          "ap": 0.627228,
+          "boxes": 4
+        },
+        {
+          "code": "P.131a",
+          "ap": 0.653196,
+          "boxes": 90
+        },
+        {
+          "code": "W.207",
+          "ap": 0.655113,
+          "boxes": 30
+        },
+        {
+          "code": "R.415a",
+          "ap": 0.664994,
+          "boxes": 7
+        },
+        {
+          "code": "W.221b",
+          "ap": 0.673958,
+          "boxes": 46
+        },
+        {
+          "code": "W.201a",
+          "ap": 0.699366,
+          "boxes": 8
+        },
+        {
+          "code": "P.123b",
+          "ap": 0.709545,
+          "boxes": 19
+        },
+        {
+          "code": "P.124a*",
+          "ap": 0.729052,
+          "boxes": 31
+        },
+        {
+          "code": "I.407a",
+          "ap": 0.73338,
+          "boxes": 9
+        },
+        {
+          "code": "P.129",
+          "ap": 0.739098,
+          "boxes": 14
+        },
+        {
+          "code": "W.224",
+          "ap": 0.76332,
+          "boxes": 55
+        },
+        {
+          "code": "P.127*40",
+          "ap": 0.774653,
+          "boxes": 48
+        },
+        {
+          "code": "S.505a*Xe tải",
+          "ap": 0.788779,
+          "boxes": 8
+        },
+        {
+          "code": "P.130",
+          "ap": 0.794674,
+          "boxes": 120
+        },
+        {
+          "code": "W.245a",
+          "ap": 0.798287,
+          "boxes": 38
+        },
+        {
+          "code": "R.303",
+          "ap": 0.8,
+          "boxes": 1
+        },
+        {
+          "code": "W.203c",
+          "ap": 0.8,
+          "boxes": 1
+        },
+        {
+          "code": "W.205b",
+          "ap": 0.8,
+          "boxes": 3
+        },
+        {
+          "code": "B.8a",
+          "ap": 0.822851,
+          "boxes": 17
+        },
+        {
+          "code": "P.111",
+          "ap": 0.824502,
+          "boxes": 60
+        },
+        {
+          "code": "I.434a",
+          "ap": 0.833663,
+          "boxes": 4
+        },
+        {
+          "code": "P.137",
+          "ap": 0.868262,
+          "boxes": 8
+        },
+        {
+          "code": "P.139",
+          "ap": 0.869059,
+          "boxes": 4
+        },
+        {
+          "code": "P.123a",
+          "ap": 0.891292,
+          "boxes": 13
+        },
+        {
+          "code": "P.127*60",
+          "ap": 0.912267,
+          "boxes": 22
+        },
+        {
+          "code": "P.127*80",
+          "ap": 0.950495,
+          "boxes": 6
+        }
+      ]
+    }
+  }
+}

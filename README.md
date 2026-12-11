@@ -6,6 +6,8 @@ Vietnamese road-sign detection for CO3133 Deep Learning (VNTS, 52 classes), with
 - **Research question:** does refining the highest-resolution feature map improve small-sign AP (AP_small) at the same training budget, and does the effect survive Mosaic and geometric jitter?
 - **Design:** a paired 2×2 factorial (refinement × online augmentation) over shared seeds.
 - **References:** unmodified YOLO26m and Faster R-CNN ResNet-50 FPN, scored by the same pycocotools evaluator.
+- **Finding:** refinement gives no reliable gain. With augmentation the paired change is −0.9 ± 4.8 mAP and −0.0 ± 5.7 AP_small (five seeds, 95% interval); identical reruns differ by up to 6.7 mAP. Online augmentation adds 9.6 ± 1.7 mAP.
+- **Report:** [report/main.pdf](report/main.pdf) (Springer LNCS).
 - **Results:** [results/summary.md](results/summary.md), with every W&B run ID in [results/runs.csv](results/runs.csv).
 - **Reused code and results** are listed in [docs/REUSED_COMPONENTS.md](docs/REUSED_COMPONENTS.md).
 
@@ -60,7 +62,7 @@ Integration tests train actual baseline/refinement models on tiny synthetic CPU 
 
 ## Data access
 
-The raw VNTS images and labels and the processed cache are on Kaggle:
+The original data are the [Vietnam Road Signs Dataset (VNTS)](https://www.kaggle.com/datasets/maitam/vietnamese-traffic-signs) by the Data Palpating Team, licensed CC BY-SA 4.0; the processed cache is a derivative under the same licence. Copies used here:
 
 - raw + processed: `zero001206/vn-traffic-sign-detection-preprocessed-data`
 - processed only: `monoz259/dl-processed` (used by the notebooks; same files)
@@ -143,6 +145,8 @@ Cache identity and COCO interfaces follow the inspected MIT-licensed [IPCV refer
 
 ```bash
 python -m tools.collect_results          # refresh results/ from W&B (read-only)
+python -m tools.report_assets --data-root data/processed   # report tables and figures
+python -m tools.error_analysis --data-root data/processed --runs-dir outputs/yolo26m --runs RUN_A RUN_B   # needs predictions_test.json
 python -m streamlit run demo/app.py      # optional viewer, needs .[demo]
 ```
 
