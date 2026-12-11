@@ -1,0 +1,2355 @@
+{
+  "split_sha256": "b5609163032e89b9c6da3f2c79f1703b0f39d99829306affc5f4848ae89c1907",
+  "runs": {
+    "yolo_baseline_on_s42": {
+      "min_score": 0.25,
+      "by_size": {
+        "<16^2": {
+          "correct": 138,
+          "wrong_class": 37,
+          "missed": 164
+        },
+        "16^2-32^2": {
+          "correct": 262,
+          "wrong_class": 59,
+          "missed": 91
+        },
+        ">=32^2": {
+          "correct": 281,
+          "wrong_class": 39,
+          "missed": 51
+        }
+      },
+      "false_positives": 134,
+      "images_without_error": 183,
+      "images": 473,
+      "confusions": [
+        {
+          "true": "P.131a",
+          "predicted": "P.130",
+          "count": 40
+        },
+        {
+          "true": "P.124d",
+          "predicted": "P.123b",
+          "count": 13
+        },
+        {
+          "true": "P.103a",
+          "predicted": "P.123b",
+          "count": 10
+        },
+        {
+          "true": "W.201b",
+          "predicted": "W.245a",
+          "count": 10
+        },
+        {
+          "true": "W.201a",
+          "predicted": "W.224",
+          "count": 8
+        },
+        {
+          "true": "W.201b",
+          "predicted": "W.207",
+          "count": 8
+        },
+        {
+          "true": "W.205a",
+          "predicted": "W.224",
+          "count": 7
+        },
+        {
+          "true": "W.201b",
+          "predicted": "W.246a",
+          "count": 6
+        },
+        {
+          "true": "W.224",
+          "predicted": "W.201a",
+          "count": 6
+        },
+        {
+          "true": "P.124a*",
+          "predicted": "P.127*40",
+          "count": 4
+        },
+        {
+          "true": "W.224",
+          "predicted": "W.207",
+          "count": 3
+        },
+        {
+          "true": "W.201b",
+          "predicted": "W.224",
+          "count": 3
+        }
+      ],
+      "predictions_sha256": "d5be458e42ea92ba18c9acd5ab4f1b1d4a92fc11af1a3c749dfb5800522136c3",
+      "metrics": {
+        "mAP50-95": 0.3679997016675796,
+        "mAP50": 0.4871950909732522,
+        "mAP75": 0.43448427948881213,
+        "AR100": 0.4268025259899785
+      },
+      "AP_small": 0.3449508621718817,
+      "per_class": [
+        {
+          "code": "I.409",
+          "ap": 0.0,
+          "boxes": 5
+        },
+        {
+          "code": "P.106a*Xe tải",
+          "ap": 0.0,
+          "boxes": 3
+        },
+        {
+          "code": "P.124d",
+          "ap": 0.0,
+          "boxes": 13
+        },
+        {
+          "code": "P.103a",
+          "ap": 0.0,
+          "boxes": 22
+        },
+        {
+          "code": "S.505a*Xe máy",
+          "ap": 0.0,
+          "boxes": 7
+        },
+        {
+          "code": "S.505a*Xe tải và công",
+          "ap": 0.0,
+          "boxes": 26
+        },
+        {
+          "code": "Camera",
+          "ap": 0.0,
+          "boxes": 10
+        },
+        {
+          "code": "W.201b",
+          "ap": 0.0,
+          "boxes": 58
+        },
+        {
+          "code": "P.127*50",
+          "ap": 0.049394,
+          "boxes": 52
+        },
+        {
+          "code": "W.205a",
+          "ap": 0.09505,
+          "boxes": 9
+        },
+        {
+          "code": "P.127*80",
+          "ap": 0.120754,
+          "boxes": 14
+        },
+        {
+          "code": "P.124a*",
+          "ap": 0.157426,
+          "boxes": 10
+        },
+        {
+          "code": "R.415a",
+          "ap": 0.164375,
+          "boxes": 46
+        },
+        {
+          "code": "W.201a",
+          "ap": 0.277171,
+          "boxes": 15
+        },
+        {
+          "code": "P.127*60",
+          "ap": 0.471798,
+          "boxes": 79
+        },
+        {
+          "code": "P.131a",
+          "ap": 0.473974,
+          "boxes": 109
+        },
+        {
+          "code": "P.127*40",
+          "ap": 0.545632,
+          "boxes": 79
+        },
+        {
+          "code": "B.8a",
+          "ap": 0.645739,
+          "boxes": 21
+        },
+        {
+          "code": "W.224",
+          "ap": 0.655298,
+          "boxes": 53
+        },
+        {
+          "code": "R.302a",
+          "ap": 0.674404,
+          "boxes": 21
+        },
+        {
+          "code": "P.130",
+          "ap": 0.687117,
+          "boxes": 189
+        },
+        {
+          "code": "P.123b",
+          "ap": 0.69391,
+          "boxes": 21
+        },
+        {
+          "code": "W.207",
+          "ap": 0.716882,
+          "boxes": 56
+        },
+        {
+          "code": "P.111",
+          "ap": 0.719809,
+          "boxes": 56
+        },
+        {
+          "code": "P.123a",
+          "ap": 0.773067,
+          "boxes": 53
+        },
+        {
+          "code": "P.102",
+          "ap": 0.778983,
+          "boxes": 19
+        },
+        {
+          "code": "I.434a",
+          "ap": 0.781611,
+          "boxes": 53
+        },
+        {
+          "code": "W.245a",
+          "ap": 0.821599,
+          "boxes": 23
+        }
+      ]
+    },
+    "yolo_refine_on_s42": {
+      "min_score": 0.25,
+      "by_size": {
+        "<16^2": {
+          "correct": 133,
+          "wrong_class": 59,
+          "missed": 147
+        },
+        "16^2-32^2": {
+          "correct": 235,
+          "wrong_class": 96,
+          "missed": 81
+        },
+        ">=32^2": {
+          "correct": 277,
+          "wrong_class": 38,
+          "missed": 56
+        }
+      },
+      "false_positives": 173,
+      "images_without_error": 157,
+      "images": 473,
+      "confusions": [
+        {
+          "true": "W.201b",
+          "predicted": "W.201a",
+          "count": 51
+        },
+        {
+          "true": "P.103a",
+          "predicted": "P.123a",
+          "count": 19
+        },
+        {
+          "true": "P.131a",
+          "predicted": "P.130",
+          "count": 19
+        },
+        {
+          "true": "P.127*60",
+          "predicted": "P.127*50",
+          "count": 15
+        },
+        {
+          "true": "P.130",
+          "predicted": "P.131a",
+          "count": 12
+        },
+        {
+          "true": "W.224",
+          "predicted": "W.201a",
+          "count": 11
+        },
+        {
+          "true": "B.8a",
+          "predicted": "P.123a",
+          "count": 10
+        },
+        {
+          "true": "P.124a*",
+          "predicted": "P.123a",
+          "count": 8
+        },
+        {
+          "true": "W.224",
+          "predicted": "W.225",
+          "count": 8
+        },
+        {
+          "true": "W.205a",
+          "predicted": "W.224",
+          "count": 7
+        },
+        {
+          "true": "P.124d",
+          "predicted": "P.123b",
+          "count": 7
+        },
+        {
+          "true": "P.127*40",
+          "predicted": "P.123a",
+          "count": 4
+        }
+      ],
+      "predictions_sha256": "1f1acd3952d82608b56291998c904c7121b3e0c1d3397a1026a7e1027cc2bb04",
+      "metrics": {
+        "mAP50-95": 0.3409845678752567,
+        "mAP50": 0.4575493285837574,
+        "mAP75": 0.41407535807177687,
+        "AR100": 0.4210845000183044
+      },
+      "AP_small": 0.3057103833707732,
+      "per_class": [
+        {
+          "code": "I.409",
+          "ap": 0.0,
+          "boxes": 5
+        },
+        {
+          "code": "P.106a*Xe tải",
+          "ap": 0.0,
+          "boxes": 3
+        },
+        {
+          "code": "P.103a",
+          "ap": 0.0,
+          "boxes": 22
+        },
+        {
+          "code": "S.505a*Xe máy",
+          "ap": 0.0,
+          "boxes": 7
+        },
+        {
+          "code": "S.505a*Xe tải và công",
+          "ap": 0.0,
+          "boxes": 26
+        },
+        {
+          "code": "Camera",
+          "ap": 0.0,
+          "boxes": 10
+        },
+        {
+          "code": "W.201b",
+          "ap": 0.0,
+          "boxes": 58
+        },
+        {
+          "code": "P.124a*",
+          "ap": 0.010891,
+          "boxes": 10
+        },
+        {
+          "code": "P.127*80",
+          "ap": 0.047525,
+          "boxes": 14
+        },
+        {
+          "code": "P.127*50",
+          "ap": 0.055987,
+          "boxes": 52
+        },
+        {
+          "code": "W.201a",
+          "ap": 0.074428,
+          "boxes": 15
+        },
+        {
+          "code": "P.124d",
+          "ap": 0.085809,
+          "boxes": 13
+        },
+        {
+          "code": "W.205a",
+          "ap": 0.094059,
+          "boxes": 9
+        },
+        {
+          "code": "R.415a",
+          "ap": 0.192955,
+          "boxes": 46
+        },
+        {
+          "code": "P.127*60",
+          "ap": 0.508606,
+          "boxes": 79
+        },
+        {
+          "code": "B.8a",
+          "ap": 0.515483,
+          "boxes": 21
+        },
+        {
+          "code": "W.224",
+          "ap": 0.538609,
+          "boxes": 53
+        },
+        {
+          "code": "P.127*40",
+          "ap": 0.547511,
+          "boxes": 79
+        },
+        {
+          "code": "P.131a",
+          "ap": 0.551797,
+          "boxes": 109
+        },
+        {
+          "code": "P.123b",
+          "ap": 0.593943,
+          "boxes": 21
+        },
+        {
+          "code": "R.302a",
+          "ap": 0.663045,
+          "boxes": 21
+        },
+        {
+          "code": "P.130",
+          "ap": 0.668641,
+          "boxes": 189
+        },
+        {
+          "code": "W.207",
+          "ap": 0.685325,
+          "boxes": 56
+        },
+        {
+          "code": "I.434a",
+          "ap": 0.709328,
+          "boxes": 53
+        },
+        {
+          "code": "P.111",
+          "ap": 0.720477,
+          "boxes": 56
+        },
+        {
+          "code": "P.102",
+          "ap": 0.727117,
+          "boxes": 19
+        },
+        {
+          "code": "P.123a",
+          "ap": 0.75284,
+          "boxes": 53
+        },
+        {
+          "code": "W.245a",
+          "ap": 0.803194,
+          "boxes": 23
+        }
+      ]
+    },
+    "yolo_baseline_on_s7": {
+      "min_score": 0.25,
+      "by_size": {
+        "<16^2": {
+          "correct": 117,
+          "wrong_class": 88,
+          "missed": 134
+        },
+        "16^2-32^2": {
+          "correct": 255,
+          "wrong_class": 80,
+          "missed": 77
+        },
+        ">=32^2": {
+          "correct": 281,
+          "wrong_class": 40,
+          "missed": 50
+        }
+      },
+      "false_positives": 138,
+      "images_without_error": 148,
+      "images": 473,
+      "confusions": [
+        {
+          "true": "P.131a",
+          "predicted": "P.130",
+          "count": 79
+        },
+        {
+          "true": "P.103a",
+          "predicted": "P.123a",
+          "count": 17
+        },
+        {
+          "true": "W.224",
+          "predicted": "W.201a",
+          "count": 14
+        },
+        {
+          "true": "W.201b",
+          "predicted": "W.224",
+          "count": 11
+        },
+        {
+          "true": "P.127*60",
+          "predicted": "P.127*40",
+          "count": 10
+        },
+        {
+          "true": "P.124a*",
+          "predicted": "P.123a",
+          "count": 8
+        },
+        {
+          "true": "W.205a",
+          "predicted": "W.224",
+          "count": 7
+        },
+        {
+          "true": "P.124d",
+          "predicted": "P.123b",
+          "count": 7
+        },
+        {
+          "true": "P.124d",
+          "predicted": "P.123a",
+          "count": 5
+        },
+        {
+          "true": "P.127*40",
+          "predicted": "P.107",
+          "count": 5
+        },
+        {
+          "true": "P.127*60",
+          "predicted": "R.415a",
+          "count": 5
+        },
+        {
+          "true": "W.201a",
+          "predicted": "W.224",
+          "count": 4
+        }
+      ],
+      "predictions_sha256": "884a8aacb65f74f3ccf929bc403ef801d24fbd0f2bac9a499f88d83ae56205c0",
+      "metrics": {
+        "mAP50-95": 0.35340337627567286,
+        "mAP50": 0.4685910031334418,
+        "mAP75": 0.4262716178301913,
+        "AR100": 0.4165075750388197
+      },
+      "AP_small": 0.344986565474003,
+      "per_class": [
+        {
+          "code": "I.409",
+          "ap": 0.0,
+          "boxes": 5
+        },
+        {
+          "code": "P.106a*Xe tải",
+          "ap": 0.0,
+          "boxes": 3
+        },
+        {
+          "code": "P.124a*",
+          "ap": 0.0,
+          "boxes": 10
+        },
+        {
+          "code": "P.124d",
+          "ap": 0.0,
+          "boxes": 13
+        },
+        {
+          "code": "P.103a",
+          "ap": 0.0,
+          "boxes": 22
+        },
+        {
+          "code": "S.505a*Xe máy",
+          "ap": 0.0,
+          "boxes": 7
+        },
+        {
+          "code": "S.505a*Xe tải và công",
+          "ap": 0.0,
+          "boxes": 26
+        },
+        {
+          "code": "Camera",
+          "ap": 0.0,
+          "boxes": 10
+        },
+        {
+          "code": "W.201b",
+          "ap": 0.0,
+          "boxes": 58
+        },
+        {
+          "code": "P.127*80",
+          "ap": 0.056042,
+          "boxes": 14
+        },
+        {
+          "code": "W.201a",
+          "ap": 0.093717,
+          "boxes": 15
+        },
+        {
+          "code": "W.205a",
+          "ap": 0.160396,
+          "boxes": 9
+        },
+        {
+          "code": "P.131a",
+          "ap": 0.19596,
+          "boxes": 109
+        },
+        {
+          "code": "R.415a",
+          "ap": 0.198562,
+          "boxes": 46
+        },
+        {
+          "code": "P.127*50",
+          "ap": 0.501636,
+          "boxes": 52
+        },
+        {
+          "code": "W.224",
+          "ap": 0.518699,
+          "boxes": 53
+        },
+        {
+          "code": "P.127*60",
+          "ap": 0.521807,
+          "boxes": 79
+        },
+        {
+          "code": "P.127*40",
+          "ap": 0.596417,
+          "boxes": 79
+        },
+        {
+          "code": "P.130",
+          "ap": 0.624683,
+          "boxes": 189
+        },
+        {
+          "code": "W.207",
+          "ap": 0.636718,
+          "boxes": 56
+        },
+        {
+          "code": "R.302a",
+          "ap": 0.672997,
+          "boxes": 21
+        },
+        {
+          "code": "P.123b",
+          "ap": 0.703088,
+          "boxes": 21
+        },
+        {
+          "code": "P.111",
+          "ap": 0.704793,
+          "boxes": 56
+        },
+        {
+          "code": "I.434a",
+          "ap": 0.709259,
+          "boxes": 53
+        },
+        {
+          "code": "B.8a",
+          "ap": 0.713222,
+          "boxes": 21
+        },
+        {
+          "code": "P.102",
+          "ap": 0.736828,
+          "boxes": 19
+        },
+        {
+          "code": "W.245a",
+          "ap": 0.773519,
+          "boxes": 23
+        },
+        {
+          "code": "P.123a",
+          "ap": 0.776953,
+          "boxes": 53
+        }
+      ]
+    },
+    "yolo_refine_on_s7": {
+      "min_score": 0.25,
+      "by_size": {
+        "<16^2": {
+          "correct": 146,
+          "wrong_class": 68,
+          "missed": 125
+        },
+        "16^2-32^2": {
+          "correct": 264,
+          "wrong_class": 60,
+          "missed": 88
+        },
+        ">=32^2": {
+          "correct": 280,
+          "wrong_class": 42,
+          "missed": 49
+        }
+      },
+      "false_positives": 175,
+      "images_without_error": 160,
+      "images": 473,
+      "confusions": [
+        {
+          "true": "P.131a",
+          "predicted": "P.130",
+          "count": 60
+        },
+        {
+          "true": "P.130",
+          "predicted": "P.131a",
+          "count": 20
+        },
+        {
+          "true": "P.103a",
+          "predicted": "P.123a",
+          "count": 16
+        },
+        {
+          "true": "W.201b",
+          "predicted": "W.202b",
+          "count": 10
+        },
+        {
+          "true": "W.205a",
+          "predicted": "W.224",
+          "count": 9
+        },
+        {
+          "true": "W.201a",
+          "predicted": "W.224",
+          "count": 8
+        },
+        {
+          "true": "P.124d",
+          "predicted": "P.123a",
+          "count": 6
+        },
+        {
+          "true": "P.124a*",
+          "predicted": "P.123a",
+          "count": 6
+        },
+        {
+          "true": "P.124d",
+          "predicted": "P.123b",
+          "count": 6
+        },
+        {
+          "true": "P.127*40",
+          "predicted": "P.107",
+          "count": 4
+        },
+        {
+          "true": "P.106a*Xe tải",
+          "predicted": "P.127*40",
+          "count": 3
+        },
+        {
+          "true": "P.127*40",
+          "predicted": "B.8a",
+          "count": 3
+        }
+      ],
+      "predictions_sha256": "aaeffbf6f0e0c7520ee7e3689f1595e736f03d668880a6549633fbf3a7fa02a4",
+      "metrics": {
+        "mAP50-95": 0.34739490788873656,
+        "mAP50": 0.4778421721123262,
+        "mAP75": 0.4113164652853996,
+        "AR100": 0.43244124449320165
+      },
+      "AP_small": 0.36104701839531694,
+      "per_class": [
+        {
+          "code": "W.205a",
+          "ap": 0.0,
+          "boxes": 9
+        },
+        {
+          "code": "I.409",
+          "ap": 0.0,
+          "boxes": 5
+        },
+        {
+          "code": "P.106a*Xe tải",
+          "ap": 0.0,
+          "boxes": 3
+        },
+        {
+          "code": "P.124a*",
+          "ap": 0.0,
+          "boxes": 10
+        },
+        {
+          "code": "P.124d",
+          "ap": 0.0,
+          "boxes": 13
+        },
+        {
+          "code": "P.103a",
+          "ap": 0.0,
+          "boxes": 22
+        },
+        {
+          "code": "S.505a*Xe tải và công",
+          "ap": 0.0,
+          "boxes": 26
+        },
+        {
+          "code": "Camera",
+          "ap": 0.0,
+          "boxes": 10
+        },
+        {
+          "code": "W.201b",
+          "ap": 0.0,
+          "boxes": 58
+        },
+        {
+          "code": "S.505a*Xe máy",
+          "ap": 0.081271,
+          "boxes": 7
+        },
+        {
+          "code": "P.127*80",
+          "ap": 0.152475,
+          "boxes": 14
+        },
+        {
+          "code": "R.415a",
+          "ap": 0.177135,
+          "boxes": 46
+        },
+        {
+          "code": "W.201a",
+          "ap": 0.21768,
+          "boxes": 15
+        },
+        {
+          "code": "P.131a",
+          "ap": 0.318462,
+          "boxes": 109
+        },
+        {
+          "code": "P.127*50",
+          "ap": 0.493394,
+          "boxes": 52
+        },
+        {
+          "code": "B.8a",
+          "ap": 0.514283,
+          "boxes": 21
+        },
+        {
+          "code": "P.127*40",
+          "ap": 0.546684,
+          "boxes": 79
+        },
+        {
+          "code": "P.123a",
+          "ap": 0.562628,
+          "boxes": 53
+        },
+        {
+          "code": "P.130",
+          "ap": 0.582535,
+          "boxes": 189
+        },
+        {
+          "code": "R.302a",
+          "ap": 0.586381,
+          "boxes": 21
+        },
+        {
+          "code": "W.245a",
+          "ap": 0.589318,
+          "boxes": 23
+        },
+        {
+          "code": "W.224",
+          "ap": 0.597448,
+          "boxes": 53
+        },
+        {
+          "code": "P.127*60",
+          "ap": 0.661257,
+          "boxes": 79
+        },
+        {
+          "code": "P.123b",
+          "ap": 0.688304,
+          "boxes": 21
+        },
+        {
+          "code": "I.434a",
+          "ap": 0.714728,
+          "boxes": 53
+        },
+        {
+          "code": "P.111",
+          "ap": 0.717953,
+          "boxes": 56
+        },
+        {
+          "code": "W.207",
+          "ap": 0.732212,
+          "boxes": 56
+        },
+        {
+          "code": "P.102",
+          "ap": 0.792908,
+          "boxes": 19
+        }
+      ]
+    },
+    "yolo_baseline_on_s21": {
+      "min_score": 0.25,
+      "by_size": {
+        "<16^2": {
+          "correct": 123,
+          "wrong_class": 47,
+          "missed": 169
+        },
+        "16^2-32^2": {
+          "correct": 252,
+          "wrong_class": 75,
+          "missed": 85
+        },
+        ">=32^2": {
+          "correct": 277,
+          "wrong_class": 38,
+          "missed": 56
+        }
+      },
+      "false_positives": 141,
+      "images_without_error": 174,
+      "images": 473,
+      "confusions": [
+        {
+          "true": "P.131a",
+          "predicted": "P.130",
+          "count": 47
+        },
+        {
+          "true": "P.130",
+          "predicted": "P.131a",
+          "count": 15
+        },
+        {
+          "true": "P.124a*",
+          "predicted": "P.123a",
+          "count": 10
+        },
+        {
+          "true": "W.201b",
+          "predicted": "W.246a",
+          "count": 10
+        },
+        {
+          "true": "P.124d",
+          "predicted": "P.123b",
+          "count": 9
+        },
+        {
+          "true": "W.201b",
+          "predicted": "W.224",
+          "count": 9
+        },
+        {
+          "true": "P.103a",
+          "predicted": "P.123a",
+          "count": 6
+        },
+        {
+          "true": "P.103a",
+          "predicted": "P.123b",
+          "count": 6
+        },
+        {
+          "true": "W.205a",
+          "predicted": "W.224",
+          "count": 5
+        },
+        {
+          "true": "P.127*40",
+          "predicted": "P.123a",
+          "count": 5
+        },
+        {
+          "true": "W.224",
+          "predicted": "W.201a",
+          "count": 5
+        },
+        {
+          "true": "W.205a",
+          "predicted": "W.245a",
+          "count": 4
+        }
+      ],
+      "predictions_sha256": "645fb85cc172d71ed725a88c5d82fd64c605178e4bd302ea7eca200d6109fa9b",
+      "metrics": {
+        "mAP50-95": 0.355368584392584,
+        "mAP50": 0.48072254861352876,
+        "mAP75": 0.41934667089188377,
+        "AR100": 0.4171428516052253
+      },
+      "AP_small": 0.3594466181105386,
+      "per_class": [
+        {
+          "code": "W.205a",
+          "ap": 0.0,
+          "boxes": 9
+        },
+        {
+          "code": "I.409",
+          "ap": 0.0,
+          "boxes": 5
+        },
+        {
+          "code": "P.106a*Xe tải",
+          "ap": 0.0,
+          "boxes": 3
+        },
+        {
+          "code": "P.124a*",
+          "ap": 0.0,
+          "boxes": 10
+        },
+        {
+          "code": "P.124d",
+          "ap": 0.0,
+          "boxes": 13
+        },
+        {
+          "code": "P.103a",
+          "ap": 0.0,
+          "boxes": 22
+        },
+        {
+          "code": "S.505a*Xe máy",
+          "ap": 0.0,
+          "boxes": 7
+        },
+        {
+          "code": "S.505a*Xe tải và công",
+          "ap": 0.0,
+          "boxes": 26
+        },
+        {
+          "code": "Camera",
+          "ap": 0.0,
+          "boxes": 10
+        },
+        {
+          "code": "W.201b",
+          "ap": 0.0,
+          "boxes": 58
+        },
+        {
+          "code": "P.127*80",
+          "ap": 0.085644,
+          "boxes": 14
+        },
+        {
+          "code": "R.415a",
+          "ap": 0.167762,
+          "boxes": 46
+        },
+        {
+          "code": "P.127*50",
+          "ap": 0.200208,
+          "boxes": 52
+        },
+        {
+          "code": "W.201a",
+          "ap": 0.295223,
+          "boxes": 15
+        },
+        {
+          "code": "P.131a",
+          "ap": 0.374202,
+          "boxes": 109
+        },
+        {
+          "code": "B.8a",
+          "ap": 0.516218,
+          "boxes": 21
+        },
+        {
+          "code": "P.127*40",
+          "ap": 0.610782,
+          "boxes": 79
+        },
+        {
+          "code": "P.130",
+          "ap": 0.618569,
+          "boxes": 189
+        },
+        {
+          "code": "W.224",
+          "ap": 0.629097,
+          "boxes": 53
+        },
+        {
+          "code": "R.302a",
+          "ap": 0.638433,
+          "boxes": 21
+        },
+        {
+          "code": "W.207",
+          "ap": 0.691505,
+          "boxes": 56
+        },
+        {
+          "code": "P.127*60",
+          "ap": 0.695029,
+          "boxes": 79
+        },
+        {
+          "code": "P.123b",
+          "ap": 0.697372,
+          "boxes": 21
+        },
+        {
+          "code": "P.111",
+          "ap": 0.701367,
+          "boxes": 56
+        },
+        {
+          "code": "P.102",
+          "ap": 0.716811,
+          "boxes": 19
+        },
+        {
+          "code": "P.123a",
+          "ap": 0.754266,
+          "boxes": 53
+        },
+        {
+          "code": "I.434a",
+          "ap": 0.756233,
+          "boxes": 53
+        },
+        {
+          "code": "W.245a",
+          "ap": 0.801601,
+          "boxes": 23
+        }
+      ]
+    },
+    "yolo_refine_on_s21": {
+      "min_score": 0.25,
+      "by_size": {
+        "<16^2": {
+          "correct": 112,
+          "wrong_class": 83,
+          "missed": 144
+        },
+        "16^2-32^2": {
+          "correct": 296,
+          "wrong_class": 58,
+          "missed": 58
+        },
+        ">=32^2": {
+          "correct": 270,
+          "wrong_class": 45,
+          "missed": 56
+        }
+      },
+      "false_positives": 151,
+      "images_without_error": 135,
+      "images": 473,
+      "confusions": [
+        {
+          "true": "P.131a",
+          "predicted": "P.130",
+          "count": 73
+        },
+        {
+          "true": "P.124d",
+          "predicted": "P.123b",
+          "count": 13
+        },
+        {
+          "true": "W.201b",
+          "predicted": "W.224",
+          "count": 11
+        },
+        {
+          "true": "P.103a",
+          "predicted": "P.123a",
+          "count": 10
+        },
+        {
+          "true": "P.124a*",
+          "predicted": "P.123a",
+          "count": 7
+        },
+        {
+          "true": "W.201b",
+          "predicted": "W.201a",
+          "count": 7
+        },
+        {
+          "true": "W.224",
+          "predicted": "W.207",
+          "count": 6
+        },
+        {
+          "true": "W.201b",
+          "predicted": "W.246a",
+          "count": 6
+        },
+        {
+          "true": "W.205a",
+          "predicted": "W.224",
+          "count": 5
+        },
+        {
+          "true": "P.103a",
+          "predicted": "P.123b",
+          "count": 5
+        },
+        {
+          "true": "W.224",
+          "predicted": "W.225",
+          "count": 4
+        },
+        {
+          "true": "W.201a",
+          "predicted": "W.224",
+          "count": 4
+        }
+      ],
+      "predictions_sha256": "54334830da0caa463396765277dbdb1d064551acd658b426e0de28dec5e2a543",
+      "metrics": {
+        "mAP50-95": 0.3614164946546619,
+        "mAP50": 0.4870346314319753,
+        "mAP75": 0.44349437753608095,
+        "AR100": 0.48135844701600783
+      },
+      "AP_small": 0.3445825945482679,
+      "per_class": [
+        {
+          "code": "I.409",
+          "ap": 0.0,
+          "boxes": 5
+        },
+        {
+          "code": "P.106a*Xe tải",
+          "ap": 0.0,
+          "boxes": 3
+        },
+        {
+          "code": "P.103a",
+          "ap": 0.0,
+          "boxes": 22
+        },
+        {
+          "code": "S.505a*Xe máy",
+          "ap": 0.0,
+          "boxes": 7
+        },
+        {
+          "code": "S.505a*Xe tải và công",
+          "ap": 0.0,
+          "boxes": 26
+        },
+        {
+          "code": "W.201b",
+          "ap": 0.0,
+          "boxes": 58
+        },
+        {
+          "code": "W.205a",
+          "ap": 0.031075,
+          "boxes": 9
+        },
+        {
+          "code": "P.124d",
+          "ap": 0.054785,
+          "boxes": 13
+        },
+        {
+          "code": "P.124a*",
+          "ap": 0.064191,
+          "boxes": 10
+        },
+        {
+          "code": "Camera",
+          "ap": 0.089418,
+          "boxes": 10
+        },
+        {
+          "code": "P.127*80",
+          "ap": 0.21187,
+          "boxes": 14
+        },
+        {
+          "code": "W.201a",
+          "ap": 0.213893,
+          "boxes": 15
+        },
+        {
+          "code": "R.415a",
+          "ap": 0.274458,
+          "boxes": 46
+        },
+        {
+          "code": "P.127*50",
+          "ap": 0.370229,
+          "boxes": 52
+        },
+        {
+          "code": "P.131a",
+          "ap": 0.392156,
+          "boxes": 109
+        },
+        {
+          "code": "P.123b",
+          "ap": 0.469078,
+          "boxes": 21
+        },
+        {
+          "code": "I.434a",
+          "ap": 0.561778,
+          "boxes": 53
+        },
+        {
+          "code": "P.127*40",
+          "ap": 0.585735,
+          "boxes": 79
+        },
+        {
+          "code": "B.8a",
+          "ap": 0.608606,
+          "boxes": 21
+        },
+        {
+          "code": "R.302a",
+          "ap": 0.61193,
+          "boxes": 21
+        },
+        {
+          "code": "W.224",
+          "ap": 0.616072,
+          "boxes": 53
+        },
+        {
+          "code": "W.245a",
+          "ap": 0.631622,
+          "boxes": 23
+        },
+        {
+          "code": "P.102",
+          "ap": 0.684001,
+          "boxes": 19
+        },
+        {
+          "code": "P.130",
+          "ap": 0.692281,
+          "boxes": 189
+        },
+        {
+          "code": "W.207",
+          "ap": 0.704028,
+          "boxes": 56
+        },
+        {
+          "code": "P.123a",
+          "ap": 0.743482,
+          "boxes": 53
+        },
+        {
+          "code": "P.127*60",
+          "ap": 0.75267,
+          "boxes": 79
+        },
+        {
+          "code": "P.111",
+          "ap": 0.756304,
+          "boxes": 56
+        }
+      ]
+    },
+    "yolo_baseline_on_s123": {
+      "min_score": 0.25,
+      "by_size": {
+        "<16^2": {
+          "correct": 168,
+          "wrong_class": 37,
+          "missed": 134
+        },
+        "16^2-32^2": {
+          "correct": 275,
+          "wrong_class": 54,
+          "missed": 83
+        },
+        ">=32^2": {
+          "correct": 282,
+          "wrong_class": 49,
+          "missed": 40
+        }
+      },
+      "false_positives": 124,
+      "images_without_error": 182,
+      "images": 473,
+      "confusions": [
+        {
+          "true": "P.131a",
+          "predicted": "P.130",
+          "count": 22
+        },
+        {
+          "true": "P.130",
+          "predicted": "P.131a",
+          "count": 17
+        },
+        {
+          "true": "W.201b",
+          "predicted": "W.202b",
+          "count": 17
+        },
+        {
+          "true": "W.201a",
+          "predicted": "W.224",
+          "count": 11
+        },
+        {
+          "true": "P.124d",
+          "predicted": "P.123b",
+          "count": 10
+        },
+        {
+          "true": "P.103a",
+          "predicted": "P.123b",
+          "count": 9
+        },
+        {
+          "true": "W.205a",
+          "predicted": "W.224",
+          "count": 8
+        },
+        {
+          "true": "P.124a*",
+          "predicted": "P.127*40",
+          "count": 6
+        },
+        {
+          "true": "W.201b",
+          "predicted": "W.201a",
+          "count": 6
+        },
+        {
+          "true": "P.103a",
+          "predicted": "P.127*40",
+          "count": 5
+        },
+        {
+          "true": "P.127*60",
+          "predicted": "P.127*50",
+          "count": 5
+        },
+        {
+          "true": "W.201b",
+          "predicted": "W.245a",
+          "count": 5
+        }
+      ],
+      "predictions_sha256": "1474fa12c1215662b8999eb7d210db18e0ebb9618465dc7e831f72494e68f0e8",
+      "metrics": {
+        "mAP50-95": 0.3897837537061672,
+        "mAP50": 0.5160857082065324,
+        "mAP75": 0.46813642579714276,
+        "AR100": 0.4495582371982841
+      },
+      "AP_small": 0.35978358611722744,
+      "per_class": [
+        {
+          "code": "W.205a",
+          "ap": 0.0,
+          "boxes": 9
+        },
+        {
+          "code": "I.409",
+          "ap": 0.0,
+          "boxes": 5
+        },
+        {
+          "code": "P.106a*Xe tải",
+          "ap": 0.0,
+          "boxes": 3
+        },
+        {
+          "code": "P.124a*",
+          "ap": 0.0,
+          "boxes": 10
+        },
+        {
+          "code": "P.103a",
+          "ap": 0.0,
+          "boxes": 22
+        },
+        {
+          "code": "S.505a*Xe tải và công",
+          "ap": 0.0,
+          "boxes": 26
+        },
+        {
+          "code": "Camera",
+          "ap": 0.0,
+          "boxes": 10
+        },
+        {
+          "code": "W.201b",
+          "ap": 0.0,
+          "boxes": 58
+        },
+        {
+          "code": "S.505a*Xe máy",
+          "ap": 0.001856,
+          "boxes": 7
+        },
+        {
+          "code": "P.124d",
+          "ap": 0.019802,
+          "boxes": 13
+        },
+        {
+          "code": "P.127*80",
+          "ap": 0.180278,
+          "boxes": 14
+        },
+        {
+          "code": "W.201a",
+          "ap": 0.186994,
+          "boxes": 15
+        },
+        {
+          "code": "R.415a",
+          "ap": 0.219778,
+          "boxes": 46
+        },
+        {
+          "code": "P.127*50",
+          "ap": 0.444545,
+          "boxes": 52
+        },
+        {
+          "code": "P.131a",
+          "ap": 0.559116,
+          "boxes": 109
+        },
+        {
+          "code": "P.127*40",
+          "ap": 0.586087,
+          "boxes": 79
+        },
+        {
+          "code": "P.130",
+          "ap": 0.652407,
+          "boxes": 189
+        },
+        {
+          "code": "R.302a",
+          "ap": 0.660377,
+          "boxes": 21
+        },
+        {
+          "code": "P.123b",
+          "ap": 0.689038,
+          "boxes": 21
+        },
+        {
+          "code": "W.207",
+          "ap": 0.697962,
+          "boxes": 56
+        },
+        {
+          "code": "W.224",
+          "ap": 0.705758,
+          "boxes": 53
+        },
+        {
+          "code": "W.245a",
+          "ap": 0.715031,
+          "boxes": 23
+        },
+        {
+          "code": "P.111",
+          "ap": 0.737045,
+          "boxes": 56
+        },
+        {
+          "code": "B.8a",
+          "ap": 0.752046,
+          "boxes": 21
+        },
+        {
+          "code": "P.127*60",
+          "ap": 0.759758,
+          "boxes": 79
+        },
+        {
+          "code": "P.102",
+          "ap": 0.765687,
+          "boxes": 19
+        },
+        {
+          "code": "P.123a",
+          "ap": 0.776882,
+          "boxes": 53
+        },
+        {
+          "code": "I.434a",
+          "ap": 0.8035,
+          "boxes": 53
+        }
+      ]
+    },
+    "yolo_refine_on_s123": {
+      "min_score": 0.25,
+      "by_size": {
+        "<16^2": {
+          "correct": 108,
+          "wrong_class": 57,
+          "missed": 174
+        },
+        "16^2-32^2": {
+          "correct": 239,
+          "wrong_class": 72,
+          "missed": 101
+        },
+        ">=32^2": {
+          "correct": 271,
+          "wrong_class": 45,
+          "missed": 55
+        }
+      },
+      "false_positives": 92,
+      "images_without_error": 146,
+      "images": 473,
+      "confusions": [
+        {
+          "true": "P.130",
+          "predicted": "P.131a",
+          "count": 44
+        },
+        {
+          "true": "P.127*60",
+          "predicted": "P.127*50",
+          "count": 22
+        },
+        {
+          "true": "P.131a",
+          "predicted": "P.130",
+          "count": 17
+        },
+        {
+          "true": "W.201b",
+          "predicted": "W.224",
+          "count": 16
+        },
+        {
+          "true": "P.124d",
+          "predicted": "P.123b",
+          "count": 11
+        },
+        {
+          "true": "W.205a",
+          "predicted": "W.224",
+          "count": 9
+        },
+        {
+          "true": "P.103a",
+          "predicted": "P.123b",
+          "count": 7
+        },
+        {
+          "true": "W.201a",
+          "predicted": "W.224",
+          "count": 7
+        },
+        {
+          "true": "P.124a*",
+          "predicted": "P.127*40",
+          "count": 6
+        },
+        {
+          "true": "P.123a",
+          "predicted": "P.124a*",
+          "count": 5
+        },
+        {
+          "true": "W.201b",
+          "predicted": "W.245a",
+          "count": 5
+        },
+        {
+          "true": "W.224",
+          "predicted": "W.225",
+          "count": 3
+        }
+      ],
+      "predictions_sha256": "d5d6b0bad59f150c8d4fbfadca5b473e0b615533b68c92e01540b795a47e9f25",
+      "metrics": {
+        "mAP50-95": 0.351252684041559,
+        "mAP50": 0.477666294207803,
+        "mAP75": 0.4266694632653015,
+        "AR100": 0.43519783200207396
+      },
+      "AP_small": 0.30651546114474504,
+      "per_class": [
+        {
+          "code": "W.205a",
+          "ap": 0.0,
+          "boxes": 9
+        },
+        {
+          "code": "I.409",
+          "ap": 0.0,
+          "boxes": 5
+        },
+        {
+          "code": "P.106a*Xe tải",
+          "ap": 0.0,
+          "boxes": 3
+        },
+        {
+          "code": "P.103a",
+          "ap": 0.0,
+          "boxes": 22
+        },
+        {
+          "code": "S.505a*Xe máy",
+          "ap": 0.0,
+          "boxes": 7
+        },
+        {
+          "code": "S.505a*Xe tải và công",
+          "ap": 0.0,
+          "boxes": 26
+        },
+        {
+          "code": "Camera",
+          "ap": 0.0,
+          "boxes": 10
+        },
+        {
+          "code": "W.201b",
+          "ap": 0.0,
+          "boxes": 58
+        },
+        {
+          "code": "P.124d",
+          "ap": 0.006093,
+          "boxes": 13
+        },
+        {
+          "code": "P.124a*",
+          "ap": 0.113449,
+          "boxes": 10
+        },
+        {
+          "code": "W.201a",
+          "ap": 0.229455,
+          "boxes": 15
+        },
+        {
+          "code": "R.415a",
+          "ap": 0.266544,
+          "boxes": 46
+        },
+        {
+          "code": "P.127*80",
+          "ap": 0.268874,
+          "boxes": 14
+        },
+        {
+          "code": "P.127*50",
+          "ap": 0.362955,
+          "boxes": 52
+        },
+        {
+          "code": "P.131a",
+          "ap": 0.42373,
+          "boxes": 109
+        },
+        {
+          "code": "P.127*60",
+          "ap": 0.465831,
+          "boxes": 79
+        },
+        {
+          "code": "P.130",
+          "ap": 0.499119,
+          "boxes": 189
+        },
+        {
+          "code": "W.224",
+          "ap": 0.520545,
+          "boxes": 53
+        },
+        {
+          "code": "P.127*40",
+          "ap": 0.548239,
+          "boxes": 79
+        },
+        {
+          "code": "B.8a",
+          "ap": 0.60006,
+          "boxes": 21
+        },
+        {
+          "code": "I.434a",
+          "ap": 0.645143,
+          "boxes": 53
+        },
+        {
+          "code": "R.302a",
+          "ap": 0.648355,
+          "boxes": 21
+        },
+        {
+          "code": "P.123b",
+          "ap": 0.650793,
+          "boxes": 21
+        },
+        {
+          "code": "P.111",
+          "ap": 0.705707,
+          "boxes": 56
+        },
+        {
+          "code": "P.102",
+          "ap": 0.709091,
+          "boxes": 19
+        },
+        {
+          "code": "W.207",
+          "ap": 0.714678,
+          "boxes": 56
+        },
+        {
+          "code": "P.123a",
+          "ap": 0.727336,
+          "boxes": 53
+        },
+        {
+          "code": "W.245a",
+          "ap": 0.729077,
+          "boxes": 23
+        }
+      ]
+    },
+    "yolo_baseline_on_s2026": {
+      "min_score": 0.25,
+      "by_size": {
+        "<16^2": {
+          "correct": 135,
+          "wrong_class": 78,
+          "missed": 126
+        },
+        "16^2-32^2": {
+          "correct": 248,
+          "wrong_class": 66,
+          "missed": 98
+        },
+        ">=32^2": {
+          "correct": 278,
+          "wrong_class": 30,
+          "missed": 63
+        }
+      },
+      "false_positives": 124,
+      "images_without_error": 155,
+      "images": 473,
+      "confusions": [
+        {
+          "true": "P.130",
+          "predicted": "P.131a",
+          "count": 45
+        },
+        {
+          "true": "P.127*60",
+          "predicted": "P.127*50",
+          "count": 14
+        },
+        {
+          "true": "P.103a",
+          "predicted": "P.107",
+          "count": 11
+        },
+        {
+          "true": "W.201b",
+          "predicted": "W.201a",
+          "count": 11
+        },
+        {
+          "true": "P.124d",
+          "predicted": "P.123b",
+          "count": 10
+        },
+        {
+          "true": "P.124a*",
+          "predicted": "P.123a",
+          "count": 9
+        },
+        {
+          "true": "P.127*80",
+          "predicted": "P.137",
+          "count": 7
+        },
+        {
+          "true": "P.131a",
+          "predicted": "P.130",
+          "count": 7
+        },
+        {
+          "true": "P.103a",
+          "predicted": "P.123a",
+          "count": 6
+        },
+        {
+          "true": "W.201b",
+          "predicted": "W.202b",
+          "count": 6
+        },
+        {
+          "true": "W.201b",
+          "predicted": "W.245a",
+          "count": 6
+        },
+        {
+          "true": "P.103a",
+          "predicted": "P.123b",
+          "count": 4
+        }
+      ],
+      "predictions_sha256": "fbb51d7f5dcefea9e272f5eb5d08192894df53b4245047faeeb4c4a38dd9eca3",
+      "metrics": {
+        "mAP50-95": 0.3543441966079036,
+        "mAP50": 0.4767298611520638,
+        "mAP75": 0.4349634553876905,
+        "AR100": 0.43971101068330876
+      },
+      "AP_small": 0.3244687818324326,
+      "per_class": [
+        {
+          "code": "I.409",
+          "ap": 0.0,
+          "boxes": 5
+        },
+        {
+          "code": "P.106a*Xe tải",
+          "ap": 0.0,
+          "boxes": 3
+        },
+        {
+          "code": "P.124a*",
+          "ap": 0.0,
+          "boxes": 10
+        },
+        {
+          "code": "P.124d",
+          "ap": 0.0,
+          "boxes": 13
+        },
+        {
+          "code": "P.103a",
+          "ap": 0.0,
+          "boxes": 22
+        },
+        {
+          "code": "S.505a*Xe máy",
+          "ap": 0.0,
+          "boxes": 7
+        },
+        {
+          "code": "S.505a*Xe tải và công",
+          "ap": 0.0,
+          "boxes": 26
+        },
+        {
+          "code": "Camera",
+          "ap": 0.0,
+          "boxes": 10
+        },
+        {
+          "code": "P.127*80",
+          "ap": 0.0,
+          "boxes": 14
+        },
+        {
+          "code": "W.201b",
+          "ap": 0.0,
+          "boxes": 58
+        },
+        {
+          "code": "W.205a",
+          "ap": 0.166767,
+          "boxes": 9
+        },
+        {
+          "code": "W.201a",
+          "ap": 0.180253,
+          "boxes": 15
+        },
+        {
+          "code": "R.415a",
+          "ap": 0.231151,
+          "boxes": 46
+        },
+        {
+          "code": "P.127*50",
+          "ap": 0.383301,
+          "boxes": 52
+        },
+        {
+          "code": "P.127*40",
+          "ap": 0.447899,
+          "boxes": 79
+        },
+        {
+          "code": "P.131a",
+          "ap": 0.525147,
+          "boxes": 109
+        },
+        {
+          "code": "P.130",
+          "ap": 0.52894,
+          "boxes": 189
+        },
+        {
+          "code": "P.127*60",
+          "ap": 0.553701,
+          "boxes": 79
+        },
+        {
+          "code": "W.224",
+          "ap": 0.571128,
+          "boxes": 53
+        },
+        {
+          "code": "P.123b",
+          "ap": 0.636089,
+          "boxes": 21
+        },
+        {
+          "code": "B.8a",
+          "ap": 0.641618,
+          "boxes": 21
+        },
+        {
+          "code": "R.302a",
+          "ap": 0.669441,
+          "boxes": 21
+        },
+        {
+          "code": "P.111",
+          "ap": 0.678726,
+          "boxes": 56
+        },
+        {
+          "code": "W.207",
+          "ap": 0.689742,
+          "boxes": 56
+        },
+        {
+          "code": "P.102",
+          "ap": 0.693937,
+          "boxes": 19
+        },
+        {
+          "code": "I.434a",
+          "ap": 0.708998,
+          "boxes": 53
+        },
+        {
+          "code": "W.245a",
+          "ap": 0.784883,
+          "boxes": 23
+        },
+        {
+          "code": "P.123a",
+          "ap": 0.829916,
+          "boxes": 53
+        }
+      ]
+    },
+    "yolo_refine_on_s2026": {
+      "min_score": 0.25,
+      "by_size": {
+        "<16^2": {
+          "correct": 151,
+          "wrong_class": 57,
+          "missed": 131
+        },
+        "16^2-32^2": {
+          "correct": 247,
+          "wrong_class": 79,
+          "missed": 86
+        },
+        ">=32^2": {
+          "correct": 277,
+          "wrong_class": 42,
+          "missed": 52
+        }
+      },
+      "false_positives": 113,
+      "images_without_error": 176,
+      "images": 473,
+      "confusions": [
+        {
+          "true": "P.130",
+          "predicted": "P.131a",
+          "count": 30
+        },
+        {
+          "true": "P.127*60",
+          "predicted": "P.127*50",
+          "count": 30
+        },
+        {
+          "true": "P.124d",
+          "predicted": "P.123b",
+          "count": 13
+        },
+        {
+          "true": "P.131a",
+          "predicted": "P.130",
+          "count": 11
+        },
+        {
+          "true": "W.201b",
+          "predicted": "W.224",
+          "count": 11
+        },
+        {
+          "true": "P.103a",
+          "predicted": "P.123b",
+          "count": 10
+        },
+        {
+          "true": "W.224",
+          "predicted": "W.207",
+          "count": 10
+        },
+        {
+          "true": "P.124a*",
+          "predicted": "P.123a",
+          "count": 7
+        },
+        {
+          "true": "W.224",
+          "predicted": "W.225",
+          "count": 7
+        },
+        {
+          "true": "W.201a",
+          "predicted": "W.224",
+          "count": 7
+        },
+        {
+          "true": "W.224",
+          "predicted": "W.201a",
+          "count": 7
+        },
+        {
+          "true": "W.205a",
+          "predicted": "W.224",
+          "count": 6
+        }
+      ],
+      "predictions_sha256": "95d5cb1a277ad0bc8fdce3c5e93022acb8134ba30550eaa99a7e824d3a8ee45b",
+      "metrics": {
+        "mAP50-95": 0.3679621268192125,
+        "mAP50": 0.5030539457642147,
+        "mAP75": 0.4330357413343915,
+        "AR100": 0.436551981491605
+      },
+      "AP_small": 0.3364338458124354,
+      "per_class": [
+        {
+          "code": "I.409",
+          "ap": 0.0,
+          "boxes": 5
+        },
+        {
+          "code": "P.106a*Xe tải",
+          "ap": 0.0,
+          "boxes": 3
+        },
+        {
+          "code": "P.124a*",
+          "ap": 0.0,
+          "boxes": 10
+        },
+        {
+          "code": "P.124d",
+          "ap": 0.0,
+          "boxes": 13
+        },
+        {
+          "code": "P.103a",
+          "ap": 0.0,
+          "boxes": 22
+        },
+        {
+          "code": "S.505a*Xe máy",
+          "ap": 0.0,
+          "boxes": 7
+        },
+        {
+          "code": "S.505a*Xe tải và công",
+          "ap": 0.0,
+          "boxes": 26
+        },
+        {
+          "code": "Camera",
+          "ap": 0.0,
+          "boxes": 10
+        },
+        {
+          "code": "W.201b",
+          "ap": 0.0,
+          "boxes": 58
+        },
+        {
+          "code": "W.201a",
+          "ap": 0.225467,
+          "boxes": 15
+        },
+        {
+          "code": "R.415a",
+          "ap": 0.242628,
+          "boxes": 46
+        },
+        {
+          "code": "P.127*80",
+          "ap": 0.258482,
+          "boxes": 14
+        },
+        {
+          "code": "P.127*50",
+          "ap": 0.291234,
+          "boxes": 52
+        },
+        {
+          "code": "W.224",
+          "ap": 0.443532,
+          "boxes": 53
+        },
+        {
+          "code": "W.205a",
+          "ap": 0.471287,
+          "boxes": 9
+        },
+        {
+          "code": "P.127*60",
+          "ap": 0.489459,
+          "boxes": 79
+        },
+        {
+          "code": "P.131a",
+          "ap": 0.491569,
+          "boxes": 109
+        },
+        {
+          "code": "P.123b",
+          "ap": 0.542652,
+          "boxes": 21
+        },
+        {
+          "code": "B.8a",
+          "ap": 0.550627,
+          "boxes": 21
+        },
+        {
+          "code": "P.127*40",
+          "ap": 0.584539,
+          "boxes": 79
+        },
+        {
+          "code": "P.130",
+          "ap": 0.621371,
+          "boxes": 189
+        },
+        {
+          "code": "R.302a",
+          "ap": 0.682806,
+          "boxes": 21
+        },
+        {
+          "code": "W.207",
+          "ap": 0.68915,
+          "boxes": 56
+        },
+        {
+          "code": "I.434a",
+          "ap": 0.692945,
+          "boxes": 53
+        },
+        {
+          "code": "P.111",
+          "ap": 0.729191,
+          "boxes": 56
+        },
+        {
+          "code": "P.123a",
+          "ap": 0.749588,
+          "boxes": 53
+        },
+        {
+          "code": "P.102",
+          "ap": 0.763833,
+          "boxes": 19
+        },
+        {
+          "code": "W.245a",
+          "ap": 0.782579,
+          "boxes": 23
+        }
+      ]
+    }
+  }
+}

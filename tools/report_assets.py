@@ -1,7 +1,10 @@
-"""Build the report's tables and figures from results/runs.csv (and the processed cache).
+"""Build the report's tables and figures.
 
-    python -m tools.collect_results
-    python -m tools.report_assets --data-root data/processed
+    python -m tools.import_final_runs --sessions DIR               # -> results/scene/
+    python -m tools.report_assets --data-root data/processed_scene --old-data-root data/processed
+
+Main results come from results/scene/ (scene-level split). results/runs.csv holds the earlier runs on the hash-based
+split, used for the split comparison and for the same-seed reruns.
 """
 from __future__ import annotations
 
@@ -19,9 +22,8 @@ if str(repo_root) not in sys.path:
 from tools.collect_results import ci95, paired_effects, rerun_pairs
 
 ROWS = (
-    ("faster_rcnn_co3057", "Faster R-CNN R50-FPN$^\\dagger$"),
-    ("yolo26m_co3057", "YOLO26m, tuned recipe$^\\dagger$"),
-    ("faster_rcnn_offline", "Faster R-CNN R50-FPN$^\\ddagger$"),
+    ("faster_rcnn_offline", "Faster R-CNN R50-FPN"),
+    ("faster_rcnn_online", "Faster R-CNN + aug."),
     ("yolo26m_baseline_offline", "YOLO26m"),
     ("yolo26m_refine_offline", "YOLO26m + P3 refine"),
     ("yolo26m_baseline_online", "YOLO26m + aug."),
@@ -37,7 +39,7 @@ def load_rows(path: Path) -> list[dict]:
         for row in csv.DictReader(stream):
             row["seed"] = int(row["seed"])
             for key in row:
-                if key.startswith(("val_", "test_")):
+                if key.startswith(("val_", "test_", "refine_alpha")):
                     row[key] = float(row[key]) if row[key] else None
             rows.append(row)
     return rows
@@ -64,7 +66,7 @@ def main_table(rows: list[dict]) -> str:
         cells = [_cell([r[f"test_{k}"] for r in done if r[f"test_{k}"] is not None])
                  for k in ("mAP50-95", "mAP50", "mAP75", "AP_small", "AR100")]
         out.append(f"{label} & {len(done)} & " + " & ".join(cells) + " \\\\")
-        if group == "yolo26m_co3057":
+        if group == "faster_rcnn_online":
             out.append("\\midrule")
     return "\n".join(out + ["\\bottomrule", "\\end{tabular}", ""])
 
@@ -97,6 +99,22 @@ def rerun_table(rows: list[dict]) -> str:
             a, b = 100 * first[key], 100 * second[key]
             cells += [f"{a:.1f}", f"{b:.1f}", f"${b - a:+.1f}$"]
         out.append(f"{label} & {first['seed']} & " + " & ".join(cells) + " \\\\")
+    return "\n".join(out + ["\\bottomrule", "\\end{tabular}", ""])
+
+
+def split_table(hashed: list[dict], scene: list[dict]) -> str:
+    """The same YOLO26m configurations trained and tested on the two splits."""
+    out = ["\\begin{tabular}{lcccccc}", "\\toprule",
+           "& \\multicolumn{2}{c}{Hash-based split} & \\multicolumn{2}{c}{Scene-level split} & \\multicolumn{2}{c}{Change} \\\\",
+           "Model & mAP & AP$_S$ & mAP & AP$_S$ & mAP & AP$_S$ \\\\", "\\midrule"]
+    for group, label in ROWS[2:]:
+        cells, means = [], []
+        for rows in (primary(hashed), scene):
+            for key in ("test_mAP50-95", "test_AP_small"):
+                values = [r[key] for r in rows if r["group"] == group and r["source"] == "CO3133"]
+                cells.append(_cell(values))
+                means.append(100 * statistics.mean(values))
+        out.append(f"{label} & " + " & ".join(cells) + f" & ${means[2] - means[0]:+.1f}$ & ${means[3] - means[1]:+.1f}$ \\\\")
     return "\n".join(out + ["\\bottomrule", "\\end{tabular}", ""])
 
 
@@ -137,7 +155,7 @@ def paired_figure(rows: list[dict], path: Path) -> None:
         ax.grid(axis="y", alpha=0.3)
         ax.spines[["top", "right"]].set_visible(False)
     axes[0].set_ylabel("AP small (%)")
-    axes[1].legend(fontsize=7, frameon=False, loc="lower right")
+    axes[1].legend(fontsize=7, frameon=False, loc="upper right")
     fig.tight_layout()
     fig.savefig(path)
     plt.close(fig)
@@ -213,19 +231,20 @@ ROBUST = (("clean", "Clean"), ("blur_mild", "Gaussian blur, $\\sigma=1$ px"), ("
 
 
 def robustness_table(report: dict) -> str:
-    """Mean over the seeds that have both arms; the last column is the paired difference per seed."""
+    """Mean over the seeds that have both arms, and the paired AP_small difference with its 95% interval."""
     runs = report["runs"]
-    seeds = [s for s in ("123", "2026") if all(f"yolo_{arm}_on_s{s}" in runs for arm in ("baseline", "refine"))]
+    seeds = [s for s in (42, 7, 21, 123, 2026) if all(f"yolo_{arm}_on_s{s}" in runs for arm in ("baseline", "refine"))]
     out = ["\\begin{tabular}{lccccr}", "\\toprule",
-           "& \\multicolumn{2}{c}{Baseline} & \\multicolumn{2}{c}{+ P3 refine} & $\\Delta$AP$_S$ \\\\",
-           "Condition & mAP & AP$_S$ & mAP & AP$_S$ & (" + ", ".join(f"s{s}" for s in seeds) + ") \\\\", "\\midrule"]
+           "& \\multicolumn{2}{c}{Baseline} & \\multicolumn{2}{c}{+ P3 refine} & Paired \\\\",
+           "Condition & mAP & AP$_S$ & mAP & AP$_S$ & $\\Delta$AP$_S$ \\\\", "\\midrule"]
     for key, label in ROBUST:
         value = {(arm, s, m): 100 * runs[f"yolo_{arm}_on_s{s}"]["scores"][key][m]
                  for arm in ("baseline", "refine") for s in seeds for m in ("mAP50-95", "AP_small")}
         cells = [f"{statistics.mean(value[arm, s, m] for s in seeds):.1f}"
                  for arm in ("baseline", "refine") for m in ("mAP50-95", "AP_small")]
-        gaps = ", ".join(f"${value['refine', s, 'AP_small'] - value['baseline', s, 'AP_small']:+.1f}$" for s in seeds)
-        out.append(f"{label} & " + " & ".join(cells) + f" & {gaps} \\\\")
+        gaps = [value["refine", s, "AP_small"] - value["baseline", s, "AP_small"] for s in seeds]
+        interval = f"\\pm{ci95(gaps):.1f}" if len(gaps) > 1 else ""
+        out.append(f"{label} & " + " & ".join(cells) + f" & ${statistics.mean(gaps):+.1f}{interval}$ \\\\")
         if key == "clean":
             out.append("\\midrule")
     return "\n".join(out + ["\\bottomrule", "\\end{tabular}", ""])
@@ -233,33 +252,30 @@ def robustness_table(report: dict) -> str:
 
 def main(argv=None) -> None:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--runs", default="results/runs.csv")
-    p.add_argument("--output", default="report")
-    p.add_argument("--data-root", default=None, help="Processed cache; needed only for the dataset figure")
+    p.add_argument("--results", type=Path, default=Path("results/scene"))
+    p.add_argument("--hash-runs", type=Path, default=Path("results/runs.csv"))
+    p.add_argument("--output", type=Path, default=Path("report"))
+    p.add_argument("--data-root", default=None, help="Scene-level cache; needed only for the dataset figure")
+    p.add_argument("--old-data-root", default=None, help="Hash-split cache; needed only for the sample figure")
     args = p.parse_args(argv)
-    rows, output = load_rows(Path(args.runs)), Path(args.output)
-    tables, images = output / "Tables", output / "Images"
+    rows, hashed = load_rows(args.results / "runs.csv"), load_rows(args.hash_runs)
+    tables, images = args.output / "Tables", args.output / "Images"
     tables.mkdir(parents=True, exist_ok=True)
     images.mkdir(parents=True, exist_ok=True)
-    (tables / "table_main.tex").write_text(main_table(rows), encoding="utf-8", newline="\n")
-    (tables / "table_paired.tex").write_text(paired_table(rows), encoding="utf-8", newline="\n")
-    (tables / "table_rerun.tex").write_text(rerun_table(rows), encoding="utf-8", newline="\n")
-    errors = Path(args.runs).parent / "error_analysis.json"
-    if errors.is_file():
-        (tables / "table_errors.tex").write_text(error_table(json.loads(errors.read_text(encoding="utf-8"))),
-                                                 encoding="utf-8", newline="\n")
+    content = dict(table_main=main_table(rows), table_paired=paired_table(rows), table_split=split_table(hashed, rows),
+                   table_rerun=rerun_table(hashed))
+    for name, builder in (("robustness", robustness_table), ("error_analysis", error_table)):
+        if (args.results / f"{name}.json").is_file():
+            content["table_" + dict(robustness="robustness", error_analysis="errors")[name]] = builder(
+                json.loads((args.results / f"{name}.json").read_text(encoding="utf-8")))
+    for name, text in content.items():
+        (tables / f"{name}.tex").write_text(text, encoding="utf-8", newline="\n")
     paired_figure(rows, images / "paired_ap_small.pdf")
-    robust = Path(args.runs).parent / "robustness.json"
-    if robust.is_file():
-        (tables / "table_robustness.tex").write_text(robustness_table(json.loads(robust.read_text(encoding="utf-8"))),
-                                                     encoding="utf-8", newline="\n")
     if args.data_root:
         dataset_figure(args.data_root, images / "dataset.pdf")
-        samples_figure(args.data_root, images / "samples.pdf")
-    missing = [f"{arm}/{aug}/s{seed}" for aug, seeds in (("offline", (42, 7, 21)), ("online", (42, 7, 21, 123, 2026)))
-               for arm in ("baseline", "refine") for seed in seeds
-               if not any(r["group"] == f"yolo26m_{arm}_{aug}" and r["seed"] == seed for r in primary(rows))]
-    print("written:", output, "| planned runs still missing:", ", ".join(missing) or "none")
+    if args.old_data_root:
+        samples_figure(args.old_data_root, images / "samples.pdf")
+    print("written:", sorted(content), "->", args.output)
 
 
 if __name__ == "__main__":

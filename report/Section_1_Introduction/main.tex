@@ -22,8 +22,9 @@ AP$_S$, no more than 0.5 points lost in mAP, and at most 10\% more latency.
 \begin{itemize}
 \item A residual P3 refinement branch for YOLO26m. It feeds both the small-object head and the bottom-up
 path, and it starts close to identity so that pretrained weights remain useful.
-\item A paired $2\times2$ factorial evaluation (refinement $\times$ online augmentation, 16 runs) with per-seed effects
-on validation and test data, a measurement of run-to-run variation from five repeated runs, and tests on degraded images.
-\item An analysis of a negative result: the learned scale shrinks in every run, errors are tied to a few scenes and classes, and
-an audit finds the same scenes on both sides of the splits of this benchmark.
+\item A paired $2\times2$ factorial evaluation (refinement $\times$ online augmentation, five seeds, 20 runs) with per-seed effects
+on validation and test data, a Faster R-CNN reference under the same budget, and tests on degraded images.
+\item An audit that finds the same places on both sides of a hash-based split, a scene-level split that removes this overlap, and
+a comparison of both splits with the same training configurations.
+\item An analysis of the negative result: the learned scale shrinks in every run, and errors are tied to a few scenes and classes.
 \end{itemize}

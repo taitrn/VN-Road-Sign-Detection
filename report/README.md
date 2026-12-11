@@ -1,22 +1,17 @@
 # Report (Springer LNCS)
 
 Source of [main.pdf](main.pdf), split by section. On Overleaf, upload this folder and compile `main.tex` with pdfLaTeX.
-Red `\todo{...}` notes must be resolved before submission. `Tables/` and `Images/` are generated:
+`Tables/` and `Images/` are generated:
 
 ```bash
-python -m tools.collect_results                                # refresh results/ from W&B
-python -m tools.report_assets --data-root data/processed       # -> report/Tables, report/Images
+R="$(for s in 42 7 21 123 2026; do echo yolo_baseline_on_s$s yolo_refine_on_s$s; done)"
+python -m tools.import_final_runs --sessions SESSIONS            # downloaded Kaggle outputs -> results/scene
+python -m tools.error_analysis --data-root data/processed_scene --runs-dir RUNS --runs $R \
+  --output results/scene/error_analysis.json --figure report/Images/examples.pdf --figure-run yolo_refine_on_s42 \
+  --images "1360=(a) correct" "0659=(b) missed" "0104=(c) wrong class" "1501=(d) unlabelled sign"
+python -m tools.scene_sensitivity --data-root data/processed_scene --runs-dir RUNS
+python -m tools.report_assets --data-root data/processed_scene --old-data-root data/processed
 cd report && latexmk -pdf main.tex
 ```
 
-The analyses of Sects. 5.2 and 5.4 use the saved checkpoints and predictions of the repeated runs (`RUNS`); their
-hashes are in `results/`:
-
-```bash
-R="yolo_baseline_on_s123 yolo_refine_on_s123 yolo_baseline_on_s2026 yolo_refine_on_s2026"
-python -m tools.error_analysis --data-root data/processed --runs-dir RUNS --runs $R \
-  --figure report/Images/examples.pdf --figure-run yolo_refine_on_s123 \
-  --images "0924=(a) correct" "0600=(b) missed" "0651=(c) wrong class" "1664=(d) unlabelled sign"
-python -m tools.leakage_check --data-root data/processed --runs-dir RUNS --runs $R
-python -m tools.robustness --data-root data/processed --runs-dir RUNS --runs $R yolo_refine_on_s21 --device cuda
-```
+`RUNS` holds the run folders of all sessions. The tag `report-fallback` is the previous version, based on the hash-based split.
