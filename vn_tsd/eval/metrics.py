@@ -1,45 +1,13 @@
-"""Shared detection metrics: fractions in [0, 1], unavailable values are None."""
+"""Detection metrics. Primary: mAP@0.50:0.95. Also mAP@0.50, mAP@0.75, AR@100.
+
+Same names as configs/shared.yaml metrics: mAP50-95, mAP50, mAP75, AR100.
+TODO [Team pipeline YOLO26m + preprocessing online]: Ultralytics.
+"""
 from __future__ import annotations
-import math
+
 from typing import Any, Iterable
 
 import numpy as np
-
-METRIC_KEYS = ("mAP50-95", "mAP50", "mAP75", "AR100")
-PRIMARY_METRIC = "mAP50-95"
-# Other names for the same metric: torchmetrics/torchvision style and COCO style.
-_ALIASES = {
-    "mAP50-95": ("map", "AP50-95"),
-    "mAP50": ("map_50", "AP50"),
-    "mAP75": ("map_75", "AP75"),
-    "AR100": ("mar_100", "AR_100"),
-}
-_COCO_STATS_INDEX = {"mAP50-95": 0, "mAP50": 1, "mAP75": 2, "AR100": 8}
-
-
-def summarize(raw: dict[str, Any]) -> dict[str, float | None]:
-    """Project metric dicts, aliases, or COCOeval `stats` onto the shared four keys."""
-    stats = raw.get("stats")
-    if isinstance(stats, (list, tuple, np.ndarray)) and len(stats) >= 9:
-        # COCOeval writes -1 where no ground truth exists.
-        raw = {key: None if float(stats[i]) < 0 else stats[i] for key, i in _COCO_STATS_INDEX.items()}
-    result: dict[str, float | None] = {}
-    for key in METRIC_KEYS:
-        value = next((raw[name] for name in (key, *_ALIASES[key]) if raw.get(name) is not None), None)
-        if value is None:
-            result[key] = None
-        elif isinstance(value, bool) or not math.isfinite(float(value)) or not 0 <= float(value) <= 1:
-            raise ValueError(f"{key} must be a finite fraction in [0, 1] or None")
-        else:
-            result[key] = float(value)
-    return result
-
-
-def summarize_yolo(results: Any) -> dict[str, float | None]:
-    """Native Ultralytics mean recall is not COCO AR@100."""
-    return summarize({"mAP50-95": results.box.map, "mAP50": results.box.map50,
-                      "mAP75": results.box.map75, "AR100": None})
-
 
 _IOU_THRESHOLDS = np.linspace(0.50, 0.95, 10)
 _RECALL_THRESHOLDS = np.linspace(0.0, 1.0, 101)
@@ -51,6 +19,20 @@ def _to_numpy(value: Any, dtype: Any = np.float32) -> np.ndarray:
     if hasattr(value, "detach"):
         value = value.detach().cpu().numpy()
     return np.asarray(value, dtype=dtype)
+
+
+def _safe_float(value: Any, default: float = 0.0) -> float:
+    if value is None:
+        return default
+    if hasattr(value, "item"):
+        value = value.item()
+    try:
+        out = float(value)
+    except (TypeError, ValueError):
+        return default
+    if not np.isfinite(out) or out < 0.0:
+        return default
+    return out
 
 
 def _box_iou_matrix(boxes_a: np.ndarray, boxes_b: np.ndarray) -> np.ndarray:
@@ -99,10 +81,7 @@ def evaluate_torchvision(
     max_dets: int = 100,
     background_label: int | None = 0,
 ) -> dict[str, Any]:
-    """Dependency-free COCO-style bbox metrics for torchvision Faster R-CNN outputs.
-
-    Cross-check only. Both pipelines report vn_tsd.eval.coco_eval (pycocotools);
-    tests assert that the two agree.
+    """Compute COCO-style bbox detection metrics for torchvision Faster R-CNN outputs.
 
     Args:
         predictions: Sequence of dicts with `boxes` [N, 4], `scores` [N], `labels` [N],
@@ -233,4 +212,23 @@ def evaluate_torchvision(
         "per_class_AP50": per_class_ap50,
         "num_images": len(target_order),
         "num_classes_evaluated": len(ap_per_class),
+    }
+
+
+def summarize(raw: dict[str, Any]) -> dict[str, float]:
+    # TODO [Team pipeline YOLO26m + preprocessing online]: map Ultralytics val outputs onto these four keys.
+    if "stats" in raw and isinstance(raw["stats"], (list, tuple, np.ndarray)) and len(raw["stats"]) >= 9:
+        stats = raw["stats"]
+        return {
+            "mAP50-95": _safe_float(stats[0]),
+            "mAP50": _safe_float(stats[1]),
+            "mAP75": _safe_float(stats[2]),
+            "AR100": _safe_float(stats[8]),
+        }
+
+    return {
+        "mAP50-95": _safe_float(raw.get("mAP50-95", raw.get("map", raw.get("AP50-95")))),
+        "mAP50": _safe_float(raw.get("mAP50", raw.get("map_50", raw.get("AP50")))),
+        "mAP75": _safe_float(raw.get("mAP75", raw.get("map_75", raw.get("AP75")))),
+        "AR100": _safe_float(raw.get("AR100", raw.get("mar_100", raw.get("AR_100")))),
     }
