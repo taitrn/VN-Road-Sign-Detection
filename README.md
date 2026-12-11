@@ -120,7 +120,23 @@ It reports the same metrics through the same evaluator and the same score thresh
 3. `03_train_faster_rcnn`.
 4. `python -m tools.collect_results`.
 
-Checkpoints are not committed. Each Kaggle run exports `checkpoints/checkpoint_best.pt` inside `run.zip`.
+## Checkpoints
+
+Checkpoints are not committed; a matched pair is attached to the [`v1.0-checkpoints` release](https://github.com/taitrn/VN-Road-Sign-Detection/releases/tag/v1.0-checkpoints).
+
+Scores in %.
+
+| File | Model | Best epoch | Val mAP50-95 | Test mAP50-95 | Test AP_small | SHA-256 |
+|---|---|---|---|---|---|---|
+| [`yolo26m_baseline_online_s123.pt`](https://github.com/taitrn/VN-Road-Sign-Detection/releases/download/v1.0-checkpoints/yolo26m_baseline_online_s123.pt) | YOLO26m + aug. | 44 | 53.5 | 62.8 | 61.2 | `412625bf204e20035b35d6777ad8c0fc378ddabd4b476b93a54da80efe92087e` |
+| [`yolo26m_p3refine_online_s123.pt`](https://github.com/taitrn/VN-Road-Sign-Detection/releases/download/v1.0-checkpoints/yolo26m_p3refine_online_s123.pt) | YOLO26m + aug. + P3 refine | 49 | 53.0 | 63.0 | 61.7 | `d6a7e80080fe2fb2a2466abf60fcc38668ffa0ff903ba663ca4ec25c468fc8fc` |
+
+```bash
+gh release download v1.0-checkpoints --repo taitrn/VN-Road-Sign-Detection --dir checkpoints
+python -m tools.run_predict --checkpoint checkpoints/yolo26m_p3refine_online_s123.pt --image /path/to/image.jpg --output outputs/prediction.json
+```
+
+Both come from the same-seed reruns (`CO3133-rerun` in `results/runs.csv`, seed 123, training commit `b120b20`), so their scores differ from the primary seed-123 runs in the main table. They are provided for inspection and inference, not chosen for their test score. The weights are fine-tuned from Ultralytics YOLO26m (AGPL-3.0) on VNTS (CC BY-SA 4.0); those terms apply to them, not this repository's MIT licence. Load them with this repository's code, not with `YOLO(path)`. Every training run also exports its own `checkpoints/checkpoint_best.pt` inside `run.zip`.
 
 ## Evaluate, predict, and hand off
 
