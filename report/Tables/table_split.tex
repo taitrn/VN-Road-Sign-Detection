@@ -1,0 +1,11 @@
+\begin{tabular}{lcccccc}
+\toprule
+& \multicolumn{2}{c}{Hash-based split} & \multicolumn{2}{c}{Scene-level split} & \multicolumn{2}{c}{Change} \\
+Model & mAP & AP$_S$ & mAP & AP$_S$ & mAP & AP$_S$ \\
+\midrule
+YOLO26m & 55.8$\pm$1.5 & 51.2$\pm$3.0 & 35.0$\pm$1.2 & 31.7$\pm$0.8 & $-20.7$ & $-19.5$ \\
+YOLO26m + P3 refine & 56.6$\pm$0.9 & 54.7$\pm$1.5 & 33.9$\pm$1.4 & 32.3$\pm$2.1 & $-22.7$ & $-22.4$ \\
+YOLO26m + aug. & 64.5$\pm$1.8 & 61.1$\pm$2.3 & 36.4$\pm$1.5 & 34.7$\pm$1.4 & $-28.0$ & $-26.4$ \\
+YOLO26m + aug. + P3 refine & 63.5$\pm$3.0 & 61.0$\pm$2.8 & 35.4$\pm$1.1 & 33.1$\pm$2.4 & $-28.1$ & $-28.0$ \\
+\bottomrule
+\end{tabular}

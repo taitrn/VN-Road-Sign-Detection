@@ -4,7 +4,7 @@
 contains 3{,}216 images with 8{,}334 boxes in 52 classes that follow the national standard QCVN 41:2019~\cite{qcvn}. The images come from
 dashboard and street video at $960\times540$ (73.5\%), $1920\times1080$ (25.3\%) and
 $540\times960$ pixels (1.2\%). It suits our question because most signs are small, and its size allows fine-tuning a pretrained detector several
-times: one run takes 30--70 minutes on two Tesla T4 GPUs, and the 16 runs of the main experiment took 12.7 hours.
+times: one YOLO26m run takes 30--60 minutes on two Tesla T4 GPUs, and the 20 runs of the main experiment took 12.7 hours.
 
 \textbf{Inspection.} Figures~\ref{fig:samples} and~\ref{fig:data} show examples and distributions. All label files exist and have valid classes and
 coordinates, and 25 images without signs are kept as negatives. We found four issues.
@@ -16,7 +16,7 @@ visible signs have no label (Sect.~\ref{sec:errors}), and the 39 frames of one p
 \begin{figure}[t]
 \centering
 \includegraphics[width=\textwidth]{Images/samples.pdf}
-\caption{Processed $640\times640$ images with labels. (a, b) Consecutive video frames that were assigned to different splits. (c) Typical small signs. (d) A
+\caption{Processed $640\times640$ images with labels. (a, b) Consecutive video frames that the hash-based split assigned to training and test. (c) Typical small signs. (d) A
 frame stored sideways. Images: VNTS~\cite{vnts}, CC BY-SA 4.0.}
 \label{fig:samples}
 \end{figure}
@@ -24,41 +24,43 @@ frame stored sideways. Images: VNTS~\cite{vnts}, CC BY-SA 4.0.}
 \begin{figure}[t]
 \centering
 \includegraphics[width=\textwidth]{Images/dataset.pdf}
-\caption{Processed data. Left: training boxes per class, sorted by frequency. Right: share of COCO size groups in each split.}
+\caption{Scene-level split. Left: training boxes per class, sorted by frequency. Right: share of COCO size groups in each split.}
 \label{fig:data}
 \end{figure}
 
 \subsection{Preprocessing and Splits}
-We reuse the processed data of~\cite{co3057}. (1)~Boxes whose shorter side is below 8 pixels at the 640 scale are removed
-(811 boxes, 9.7\%), since they keep too little detail to identify the class. This empties 52 images whose signs remain visible, so correct detections there count as false positives. (2)~Images are clustered by a 1024-bit difference hash (Hamming distance at most 380). (3)~Whole clusters are assigned to
-train, validation or test, with all 52 classes present in train.
-(4)~253 context crops of 37 minority classes, with mild scaling, blur and contrast changes, are added to train only, to reduce the imbalance.
-(5)~Images are letterboxed to $640\times640$ with grey padding, which keeps round and triangular signs undistorted. (6)~Hashes are
-recomputed, and images that match another split are moved out of the evaluation sets. Table~\ref{tab:splits} shows the result. Pixels are only divided by 255, and no statistic is
-fitted on validation or test data.
+We start from the processed data of~\cite{co3057}. (1)~Boxes whose shorter side is below 8 pixels at the 640 scale are removed
+(811 boxes, 9.7\%), since they keep too little detail to identify the class. This empties 52 images whose signs remain visible; none of them is in the new test set. (2)~Images are letterboxed to
+$640\times640$ with grey padding, which keeps round and triangular signs undistorted. (3)~Context crops of minority classes, with mild scaling, blur
+and contrast changes, are added to train only, to reduce the imbalance. Pixels are only divided by 255, and no statistic is fitted on validation or test data.
+
+\textbf{Leakage audit.} Frames of one video are strongly correlated, so a random image-level split would leak scenes. The earlier project therefore
+clustered images by a 1024-bit difference hash and assigned whole clusters to one split. We audited the result with an independent criterion: each
+test image is matched to its four most similar training and validation images with SIFT features and a RANSAC fundamental matrix. For 225 of the 371 test
+images (61\%) at least 50 matches are geometrically consistent, so both images show the same physical place (Fig.~\ref{fig:samples}a,b). Hashing misses these pairs
+because camera motion shifts the fine texture that the hash encodes.
+
+\textbf{Scene-level split.} We link two images if their ImageNet ResNet-50 features and their gray thumbnails are both similar, or if they are consecutive files
+with similar features. The connected components form 48 scene groups, and each group is assigned to one split. The assignment uses only label statistics: every class must occur in train,
+and the shares should be near 70/15/15\%. Minority crops whose source image left the training set are dropped (35 of 253). The same audit now finds no
+test or validation image with 50 or more consistent matches; the highest count is 33, and we inspected the 15 strongest pairs by eye: they show similar signs at different places. Table~\ref{tab:splits} gives the result.
+The price is class coverage: 15 classes occur in a single scene and must stay in train, so the test set measures 28 of 52 classes, five of them without validation boxes.
 
 \begin{table}[t]
-\caption{Processed splits. Images: original frames; crops: added minority crops. Small: box area below $32^2$ pixels.}
+\caption{Scene-level split. Images: original frames; crops: added minority crops. Small: box area below $32^2$ pixels.}
 \label{tab:splits}
 \centering
 \setlength{\tabcolsep}{4pt}
-\begin{tabular}{lrrrrrr}
+\begin{tabular}{lrrrrrrr}
 \toprule
-Split & Images & Crops & Boxes & Boxes/image & Classes & Small boxes \\
+Split & Scenes & Images & Crops & Boxes & Boxes/image & Classes & Small boxes \\
 \midrule
-Train & 2{,}407 & 253 & 5{,}743 & 2.16 & 52 & 74.3\% \\
-Validation & 438 & 0 & 1{,}204 & 2.75 & 39 & 66.2\% \\
-Test & 371 & 0 & 829 & 2.23 & 38 & 76.2\% \\
+Train & 18 & 2{,}197 & 218 & 5{,}617 & 2.33 & 52 & 75.5\% \\
+Validation & 15 & 546 & 0 & 1{,}002 & 1.84 & 29 & 70.3\% \\
+Test & 15 & 473 & 0 & 1{,}122 & 2.37 & 28 & 66.9\% \\
 \bottomrule
 \end{tabular}
 \end{table}
-
-\textbf{Leakage prevention and audit.} Frames of one video are strongly correlated, so a random image-level split would leak scenes; steps 2, 3 and 6 are
-meant to prevent this. While preparing this report we audited the result with an independent criterion: we matched each test image to its four most similar training and validation images with SIFT
-features and a RANSAC fundamental matrix. For 225 of the 371 test images (61\%) at least 50 matches are geometrically consistent, so both images show the same physical place (Fig.~\ref{fig:samples}a,b).
-One portrait clip of 39 frames is spread over training (17), validation (17) and test (5). Hashing misses these pairs because camera motion shifts the fine texture that the hash encodes.
-When we group frames into scenes by visual similarity, only 10 test images belong to a scene without training or validation images. \emph{Absolute scores in this paper therefore measure recognition in known scenes, not generalization to new
-roads.} The comparison between models is less affected, because all models use the same images.
 
 \subsection{Training Protocol}
 Table~\ref{tab:protocol} lists the settings and the reason for each. Online augmentation consists of Mosaic and up to 10\% scale and translation jitter.
@@ -78,16 +80,15 @@ Initialization & COCO weights, all layers trainable & small dataset; signs diffe
 Optimizer & AdamW~\cite{adamw}, lr $2\times10^{-4}$, weight decay $5\times10^{-4}$ & stable fine-tuning with a small batch \\
 Schedule & 3 warm-up epochs, cosine decay, at most 50 epochs & protects pretrained weights at the start \\
 Batch, precision & 8 in total on two Tesla T4, mixed precision & same for all detectors trained here \\
-Mosaic & disabled after epoch 40 & adaptation to natural images; early stopping came first in 7 of 10 runs \\
+Mosaic & disabled after epoch 40 & adaptation to natural images; early stopping came first in 9 of 10 runs \\
 Model selection & best validation mAP, patience 10 epochs & the test set plays no role in selection \\
-Seeds & 42, 7, 21 in all cells; also 123, 2026 with augmentation & paired comparison; more seeds for the final setting \\
+Seeds & 42, 7, 21, 123, 2026 in all four cells & paired comparison \\
 \bottomrule
 \end{tabular}
 \end{table}
 
 \textbf{Experiment matrix.} Table~\ref{tab:matrix} links each comparison to a question. The size groups are the COCO ones. The class-frequency limits (30 and 150 boxes) were
-defined earlier for the minority crops, and the image degradations and their strengths were fixed in the code before any of these scores were computed. The degradations were
-added after the main results were known.
+defined earlier for the minority crops. Model design, training settings, seeds and degradations were fixed before any run on the scene-level split; all 26 runs completed at the first attempt and all are reported.
 
 \begin{table}[t]
 \caption{Experiment matrix.}
@@ -100,28 +101,25 @@ Question & Comparison & Evidence \\
 \midrule
 Q1 Does refinement help small signs? & refine vs.\ baseline, same seed & Tables~\ref{tab:main} and~\ref{tab:paired}, Fig.~\ref{fig:paired} \\
 Q2 Does the effect depend on augmentation? & same, with augmentation on and off (ablation) & Table~\ref{tab:paired} \\
-Q3 How large is run-to-run variation? & five configurations trained twice & Table~\ref{tab:rerun} \\
-Q4 How does it compare with other detectors? & Faster R-CNN, separately tuned YOLO26m & Table~\ref{tab:main} \\
-Q5 Does it generalize to harder conditions? & degraded images, rare classes & Table~\ref{tab:robust}, Sect.~\ref{sec:robust} \\
-Q6 What does it cost? & parameters, GFLOPs, latency, memory & Sect.~\ref{sec:cost} \\
+Q3 How much does the split matter? & same configurations on both splits & Table~\ref{tab:split} \\
+Q4 How large is run-to-run variation? & five configurations trained twice & Table~\ref{tab:rerun} \\
+Q5 How does it compare with another detector? & Faster R-CNN, same budget & Table~\ref{tab:main} \\
+Q6 Does it generalize to harder conditions? & degraded images, rare classes & Table~\ref{tab:robust}, Sect.~\ref{sec:robust} \\
+Q7 What does it cost? & parameters, GFLOPs, latency, memory & Sect.~\ref{sec:cost} \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-\textbf{Repeated runs.} Five cells with augmentation were executed twice with the same commit, library versions, data, seed and
-hardware type; only experiment logging was switched off in the second runs. The five cells were fixed before any of their primary results existed. The likely
-source of the differences is nondeterministic GPU arithmetic in multi-GPU training. The planned 16-run
-matrix is the only source of the YOLO26m rows in Table~\ref{tab:main} and of Table~\ref{tab:paired}; the second runs were never selected in place of a primary run. They are used to estimate variation
-(Table~\ref{tab:rerun}) and for the degraded-image test in Sect.~\ref{sec:robust}.
+\textbf{Baselines.} The direct baseline is the unmodified YOLO26m under the identical protocol. As a second architecture we train Faster R-CNN R50-FPN in the same code
+base on the same data, with batch 8, at most 50 epochs and the same early stopping (seeds 42, 7, 21). It keeps its own standard recipe, SGD with learning rate 0.005, and applies
+Mosaic to half of the samples, so the comparison is between detectors with their recipes and not between architectures alone.
 
-\textbf{Baselines and unequal budgets.} The direct baseline is the unmodified YOLO26m under the identical protocol. As a second architecture we trained one Faster R-CNN R50-FPN in the same code
-base (marked $\ddagger$: seed 42, 20 epochs of SGD, batch 8, no augmentation). We also reuse, without retraining, the five-seed test results of our earlier
-project~\cite{co3057} (marked $\dagger$). File hashes confirm that the images, labels and splits are identical, but those models had a larger budget
-(batch 24, at most 100 epochs, a separate hyperparameter search). They are references, not controlled comparisons.
+\textbf{Earlier runs on the hash-based split.} We first ran the experiment on the hash-based split (16 YOLO26m runs; seeds 123 and 2026 only with augmentation) with the same training settings. We use
+these runs only to measure the effect of the split. Five of them were executed twice with the same commit, library versions, data, seed and hardware type to measure run-to-run variation.
 
 \subsection{Metrics}
 We report COCO metrics~\cite{coco}, where higher is better: mAP (mean AP over IoU 0.50--0.95), AP$_{50}$, AP$_{75}$, AR$_{100}$, and our
 primary metric \textbf{AP$_S$}, the AP on boxes below $32^2$ pixels, which tests the hypothesis directly. All methods use one
 pycocotools evaluator, with score threshold 0.001, NMS IoU 0.5 and at most 100 detections per image. The metrics have limits. AP weights all classes equally, so
 classes with few test boxes add variance, and it does not separate localization errors from classification errors; we therefore add an outcome count per box in Sect.~\ref{sec:errors}.
-Only 38 of the 52 classes occur in the test split; the others are not measured. For cost we report parameters, GFLOPs, latency and peak memory.
+For cost we report parameters, GFLOPs, latency and peak memory.

@@ -1,8 +1,7 @@
 \section{Results and Analysis}
 \subsection{Refinement and Augmentation}
 \begin{table}[t]
-\caption{Test results in \%, mean $\pm$ sample standard deviation over seeds. $\dagger$: reused from~\cite{co3057}, larger training
-budget; AP$_S$ of Faster R-CNN was computed from its saved predictions, and YOLO26m predictions were not available. $\ddagger$: one run, 20 epochs.}
+\caption{Test results in \% on the scene-level split, mean $\pm$ sample standard deviation over seeds.}
 \label{tab:main}
 \centering
 \setlength{\tabcolsep}{1.6pt}
@@ -25,69 +24,81 @@ budget; AP$_S$ of Faster R-CNN was computed from its saved predictions, and YOLO
 \end{figure}
 
 \textbf{Refinement (Q1).} Tables~\ref{tab:main} and~\ref{tab:paired} and Fig.~\ref{fig:paired} do not support the hypothesis.
-With augmentation, the mean change is $-0.9\pm4.8$ points in test mAP and $-0.0\pm5.7$ in test AP$_S$; three seeds improve and two
-get worse, and validation points the same way ($-0.7\pm2.2$ mAP). Without augmentation, test AP$_S$ rises for all three seeds
-($+3.5$ on average), but the interval includes zero and validation AP$_S$ is unchanged ($-0.2\pm0.4$). Had we stopped after the first two
-seeds, as in an interim analysis of this study, we would have reported a gain of 3.3 AP$_S$ points with augmentation. It disappeared with three more seeds. With augmentation, the targets for AP$_S$ and mAP are missed on validation and test; only the latency target is met (Sect.~\ref{sec:cost}).
+With augmentation, the mean change is $-1.0\pm2.7$ points in test mAP and $-1.6\pm3.8$ in test AP$_S$; without it, $-1.1\pm2.6$ and $+0.6\pm3.2$. Validation
+agrees, with AP$_S$ changes of $+0.2$ and $-0.1$. Every interval contains zero and the sign changes between seeds in every row. No mean reaches the target of $+1$ point in AP$_S$,
+and all four mAP means miss the limit of $-0.5$; only the latency target is met (Sect.~\ref{sec:cost}).
 
-\textbf{Augmentation (Q2).} Online augmentation has the largest and most stable effect in the study. Over the three common seeds it raises
-baseline test mAP by $9.6\pm1.7$ points, test AP$_S$ by $10.3\pm1.2$ and validation mAP by $4.4\pm0.5$. These intervals exclude zero, so
-the protocol can detect an effect of this size. The apparent test benefit of refinement without augmentation does not remain once
-augmentation is enabled, but the data are too few to claim an interaction.
+\textbf{Augmentation (Q2).} Online augmentation raises the baseline by $1.4\pm2.7$ points in test mAP and $3.0\pm1.1$ in test AP$_S$; the AP$_S$ gain is positive for all five seeds. With
+refinement the gains are $1.5\pm1.8$ and $0.8\pm5.3$, and for Faster R-CNN the change is $-1.1\pm8.2$ mAP. The effect of refinement does not depend clearly on
+augmentation: the interaction is $-2.2\pm5.7$ points in AP$_S$.
+
+\textbf{Why does the branch not help?} The learned scale offers a partial explanation. It starts at $\alpha=0.05$ and falls in all ten
+runs. At epoch 20, which every run reached, it lies between 0.011 and 0.016 without augmentation and between 0.008 and 0.010 with it.
+Since $\alpha$ has no weight decay, the detection loss itself reduced the branch. The last BatchNorm does not compensate: the effective gain, $\alpha$ times the RMS of its
+scale, stays within 1\% of $\alpha$. The model thus remains close to the pretrained P3 feature. The decreasing weight of the
+one-to-many loss, the only gradient source of the branch, may add to this. A third reason may be that the branch works on features already at stride 8: it can
+reweight them, but it cannot recover detail that the backbone has discarded.
+
+\subsection{Effect of the Split and Run-to-Run Variation}
+\begin{table}[t]
+\caption{The same training configurations on the two splits (test results in \%). Hash-based split: three seeds without and five with augmentation.}
+\label{tab:split}
+\centering
+\setlength{\tabcolsep}{2pt}
+\input{Tables/table_split.tex}
+\end{table}
+
+\textbf{Split (Q3).} Table~\ref{tab:split} shows that scores on the scene-level split are 19 to 28 points lower. The two test sets contain different images and
+classes, so part of this gap could be composition. We therefore compare the 24 classes that occur in both test sets: the mean AP of YOLO26m with augmentation is 63.5 on the
+hash-based and 40.8 on the scene-level split. Two conclusions also change. The gain from augmentation was $9.6\pm1.7$ mAP points on the
+hash-based split and is $1.4\pm2.7$ here, so most of it did not carry over to new scenes. And without augmentation, refinement improved test AP$_S$ for all three seeds there ($+3.5$ on average), which
+would have looked like support for our hypothesis; here it does so for three of five seeds.
 
 \begin{table}[t]
-\caption{Five configurations trained twice with the same seed, code, data and hardware type (test results in \%).}
+\caption{Five configurations trained twice on the hash-based split with the same seed, code, data and hardware type (test results in \%).}
 \label{tab:rerun}
 \centering
 \setlength{\tabcolsep}{5pt}
 \input{Tables/table_rerun.tex}
 \end{table}
 
-\textbf{Run-to-run variation (Q3).} Table~\ref{tab:rerun} shows that a fixed seed does not fix the result. The standard deviation between
-identical runs, estimated from the five duplicates, is 2.3 points for mAP and 2.2 for AP$_S$, and the largest difference is 6.7. The low first run of
-seed 21 accounts for the strongest negative effect in Table~\ref{tab:paired}; its log shows a regular early stop after epoch 24 and no
-failure, so we keep it. As a sensitivity check, averaging the two runs of each duplicated cell changes the paired effect with augmentation to
-$-0.1\pm2.9$ mAP and $+0.7\pm4.0$ AP$_S$. The conclusion is the same for either choice.
+\textbf{Run-to-run variation (Q4).} Table~\ref{tab:rerun} shows that a fixed seed does not fix the result, probably because GPU arithmetic in multi-GPU training is not deterministic. The standard
+deviation between identical runs, estimated from the five duplicates, is 2.3 points for mAP and 2.2 for AP$_S$, and the largest difference is 6.7. This is larger than any mean
+effect in Table~\ref{tab:paired}.
 
-\textbf{Why does the branch not help?} The learned scale offers a partial explanation. It starts at $\alpha=0.05$ and falls in all eight
-primary runs. Compared at epoch 20, which every run reached, it lies between 0.013 and 0.014 without augmentation and between 0.009 and 0.011 with it.
-Since $\alpha$ has no weight decay, the detection loss itself reduced the branch, and more strongly when augmentation already supplied small and varied objects. The
-last BatchNorm does not compensate: the effective gain, $\alpha$ times the RMS of its scale, stays within 1\% of $\alpha$. The model thus remains close to the pretrained P3 feature. The decreasing weight of the
-one-to-many loss, the only gradient source of the branch, may add to this. A third
-reason may be that the branch works on features already at stride 8: it can reweight them, but it cannot recover detail that the
-backbone has discarded.
+\textbf{Dependence on single scenes.} The intervals above cover training randomness, not the choice of the 15 test scenes. We therefore left out each test scene once. The baseline
+mAP with augmentation then varies between 34.9 and 41.4, so absolute scores depend strongly on the scenes. The mean effect of refinement with augmentation stays
+negative in all 15 cases ($-0.6$ to $-1.6$ mAP, $-0.9$ to $-2.7$ AP$_S$), so no single scene hides a benefit.
 
-\textbf{Comparison with other detectors (Q4).} YOLO26m is ahead of Faster R-CNN on this data, both for the reused results and
-within our code base (55.8 vs.\ 48.2 mAP and 51.2 vs.\ 46.7 AP$_S$ without augmentation). The gap also contains recipe differences, as noted above. Our shorter recipe
-with Mosaic and jitter reaches $64.5\pm1.8$ mAP, close to the separately tuned YOLO26m ($63.0\pm1.7$).
+\textbf{Comparison with Faster R-CNN (Q5).} YOLO26m is ahead by $8.6\pm2.3$ mAP points without and $9.9\pm6.4$ with augmentation over the three common seeds. Faster R-CNN has the higher
+AR$_{100}$ (55--56\% against 41--44\%): among its 100 candidates per image it covers more signs, but it ranks and classifies them worse. The gap also contains recipe differences, as noted above.
 
 \subsection{Harder Conditions}
 \label{sec:robust}
 \begin{table}[t]
-\caption{Test results in \% on degraded images, with augmentation (mean of the repeated runs of seeds 123 and 2026). Only the image content is degraded; noise is in 8-bit
-levels, and reduced resolution means downsampling followed by upsampling. Last column: paired AP$_S$ difference for each seed.}
+\caption{Test results in \% on degraded images, with augmentation (mean over five seeds). Only the image content is degraded; noise is in 8-bit
+levels, and reduced resolution means downsampling followed by upsampling. Last column: paired AP$_S$ difference with 95\% interval.}
 \label{tab:robust}
 \centering
 \setlength{\tabcolsep}{5pt}
 \input{Tables/table_robustness.tex}
 \end{table}
 
-\textbf{Degraded images (Q5).} The test set has almost no dark (8 of 371) and no blurred images, so we simulate these conditions on saved checkpoints without
-retraining (Table~\ref{tab:robust}). Mild blur and lower resolution cost 2--3 mAP points, but AP$_S$ drops about twice as much, as expected for signs
-that cover few pixels. Strong blur removes a third of mAP and half the brightness costs 7--10 points. The detectors are most fragile to pixel noise: at $\sigma=10$, which hardly disturbs a human
-viewer, mAP falls by half, and at $\sigma=25$ detection fails. The training images are mostly clean daytime frames, and our online augmentation
-is only geometric, so photometric augmentation is the obvious next step. Refinement does not change this picture. Its two large gains (darkness and
-noise, seed 123) have the opposite sign for seed 2026.
+\textbf{Degraded images (Q6).} The data contain mostly sharp daytime images, so we simulate harder conditions on the saved checkpoints without
+retraining (Table~\ref{tab:robust}). Mild blur and lower resolution cost the baseline 1--4 mAP points and 2--6 points of AP$_S$, as expected for signs
+that cover few pixels. Strong blur and low brightness remove about a third of mAP. The detectors are most fragile to pixel noise: at $\sigma=10$, which hardly disturbs a human
+viewer, mAP falls from 36.4 to 26.1, and at $\sigma=25$ detection fails. Our online augmentation is only geometric, so photometric augmentation is the obvious next
+step. Refinement does not change this picture. Its interval excludes zero only at $\sigma=25$, where both models are close to zero AP, and this is one of nine conditions.
 
-\textbf{Rare classes.} We group the test classes by their number of training boxes. The mean AP over five seeds is 44.1 for baseline and 42.4 for refinement for the eight classes
-with fewer than 30 boxes, 65.9 and 63.6 for the 14 classes with 30--150, and 73.4 and 74.0 for the 16 classes above. Class frequency is thus associated with a gap of about 30 points,
-far more than refinement changes.
+\textbf{Rare classes.} We group the 28 test classes by their number of training boxes. With augmentation, the mean AP over five seeds is 0.1 for the baseline and 0.9 with refinement for the seven classes
+with fewer than 30 boxes, 40.7 and 37.5 for the 10 classes with 30--150, and 55.7 and 55.4 for the 11 classes above. Rare classes are thus not recognized in new
+scenes at all, and this alone limits mAP: a quarter of the test classes contributes almost nothing.
 
 \subsection{Cost}
 \label{sec:cost}
-Refinement adds 0.17\% parameters and 0.6\% GFLOPs (Q6). On one T4 (FP32, batch 1, $640\times640$, 20 warm-up and 100 timed
-iterations, three interleaved repetitions) a forward pass with NMS takes 56.4~ms without and 57.5~ms with the branch, and peak memory is
-249~MiB for both. Repetitions of the same model differ by up to 2.1~ms, so the added latency is within measurement noise.
+Refinement adds 0.17\% parameters and 0.6\% GFLOPs (Q7). On one T4 (FP32, batch 1, $640\times640$, 20 warm-up and 100 timed
+iterations, three interleaved repetitions) a forward pass with NMS takes 58.4~ms without and 60.2~ms with the branch (+3.2\%), and peak memory is
+249~MiB for both. Repetitions of the same model differ by up to 3.7~ms, so the added latency is within measurement noise.
 
 \subsection{Error Analysis}
 \label{sec:errors}
@@ -103,21 +114,19 @@ matched at IoU $\geq0.5$ regardless of class; ``class'' means located but miscla
 \begin{figure}[t]
 \centering
 \includegraphics[width=\textwidth]{Images/examples.pdf}
-\caption{Test crops for YOLO26m + augmentation + P3 refinement (repeated run, seed 123). Green: correct; red: missed; orange: wrong class;
-purple: detection without a matching label. The sign in (d) appears to be real but is not annotated. Images: VNTS~\cite{vnts}, CC BY-SA 4.0.}
+\caption{Test crops for YOLO26m + augmentation + P3 refinement (seed 42). Green: correct; red: missed; orange: wrong class;
+purple: detection without a matching label. The sign at the right edge of (d) is real but is not annotated. Images: VNTS~\cite{vnts}, CC BY-SA 4.0.}
 \label{fig:examples}
 \end{figure}
 
-Table~\ref{tab:errors} and Fig.~\ref{fig:examples} show the outcomes. Refinement does not improve any size
-group clearly: for the smallest signs the correct share is 80.7\% without and 80.9\% with it. Most losses are missed signs (10--13\%), followed by
-wrong classes (6--8\%). Three patterns recur.
+Table~\ref{tab:errors} and Fig.~\ref{fig:examples} show the outcomes. Size matters: only 40\% of the smallest signs are found with the right class, against 75\% of those
+above $32^2$ pixels, and 43\% of the smallest are missed. Refinement improves no size group; for the smallest signs the correct share is 40.2\% without and 38.3\% with it. Three patterns recur.
 
-\emph{Rare look-alike classes.} The curve warning W.201b is mostly labelled as its mirror image W.201a or as W.207 in both models and has a mean AP of only
-3\%; it has 27 training boxes against 144 for W.201a. P.103a is similarly confused with P.123a.
+\emph{Look-alike classes.} The most frequent confusion is between P.131a (no parking) and P.130 (no stopping and parking), which differ by one diagonal bar: 36\% of the P.131a
+boxes are labelled P.130 by the baseline. The curve warning W.201b has 26 training boxes and an AP of zero on its 58 test boxes; it is
+taken for its mirror image W.201a or for W.224.
 
-\emph{Scene-level failures.} Of the 36 test boxes of W.201b, 34 come from one run of consecutive frames, and the missed height-limit signs
-(P.117) in Fig.~\ref{fig:examples}b recur over nine frames of another. The 371 test images form only about 90 such runs. Since each of the 38 test classes
-contributes $1/38$ of mAP, one scene flipping between two classes can move the score by more than a point, which fits the variation in
-Table~\ref{tab:rerun}.
+\emph{Scene-level failures.} Half of the 28 test classes occur in only one test scene. Each class contributes $1/28$ of mAP, so one scene flipping between two classes can move the
+score by several points, which fits the variation found above.
 
 \emph{Label gaps.} Some false positives are real signs without annotation (Fig.~\ref{fig:examples}d), so precision is slightly underestimated for all models.

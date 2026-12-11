@@ -1,0 +1,287 @@
+{
+  "commit": "4299548c6193cb0e9a3334f69bc6c9901a1d65d3",
+  "split": {
+    "train": "37bc5f39c7c6ab65d10d013a2e6d6a034d8e2e52467419c66cd457810aceb98f",
+    "val": "4d4dc9355f5122ea347ec224d34bae4a7898b9bde1c74d2affa4faa5536b6d15",
+    "test": "b5609163032e89b9c6da3f2c79f1703b0f39d99829306affc5f4848ae89c1907"
+  },
+  "sessions": {
+    "frcnn": {
+      "finished": true,
+      "smoke_minutes": 5.0,
+      "runs": [
+        {
+          "name": "frcnn_on_s42",
+          "status": "completed",
+          "attempt": 1,
+          "minutes": 84.0,
+          "error": null
+        },
+        {
+          "name": "frcnn_off_s42",
+          "status": "completed",
+          "attempt": 1,
+          "minutes": 53.9,
+          "error": null
+        },
+        {
+          "name": "frcnn_on_s7",
+          "status": "completed",
+          "attempt": 1,
+          "minutes": 52.7,
+          "error": null
+        },
+        {
+          "name": "frcnn_on_s21",
+          "status": "completed",
+          "attempt": 1,
+          "minutes": 62.5,
+          "error": null
+        },
+        {
+          "name": "frcnn_off_s7",
+          "status": "completed",
+          "attempt": 1,
+          "minutes": 56.0,
+          "error": null
+        },
+        {
+          "name": "frcnn_off_s21",
+          "status": "completed",
+          "attempt": 1,
+          "minutes": 56.2,
+          "error": null
+        }
+      ],
+      "extras": []
+    },
+    "yolo_a": {
+      "finished": true,
+      "smoke_minutes": 9.4,
+      "runs": [
+        {
+          "name": "yolo_baseline_on_s42",
+          "status": "completed",
+          "attempt": 1,
+          "minutes": 60.5,
+          "error": null
+        },
+        {
+          "name": "yolo_refine_on_s42",
+          "status": "completed",
+          "attempt": 1,
+          "minutes": 36.2,
+          "error": null
+        },
+        {
+          "name": "yolo_baseline_off_s42",
+          "status": "completed",
+          "attempt": 1,
+          "minutes": 29.0,
+          "error": null
+        },
+        {
+          "name": "yolo_refine_off_s42",
+          "status": "completed",
+          "attempt": 1,
+          "minutes": 36.9,
+          "error": null
+        },
+        {
+          "name": "yolo_baseline_on_s7",
+          "status": "completed",
+          "attempt": 1,
+          "minutes": 48.8,
+          "error": null
+        },
+        {
+          "name": "yolo_refine_on_s7",
+          "status": "completed",
+          "attempt": 1,
+          "minutes": 42.0,
+          "error": null
+        },
+        {
+          "name": "yolo_baseline_off_s7",
+          "status": "completed",
+          "attempt": 1,
+          "minutes": 37.1,
+          "error": null
+        },
+        {
+          "name": "yolo_refine_off_s7",
+          "status": "completed",
+          "attempt": 1,
+          "minutes": 41.5,
+          "error": null
+        }
+      ],
+      "extras": [
+        {
+          "name": "latency_yolo_baseline_on_r0",
+          "status": "completed"
+        },
+        {
+          "name": "latency_yolo_refine_on_r0",
+          "status": "completed"
+        },
+        {
+          "name": "latency_yolo_baseline_on_r1",
+          "status": "completed"
+        },
+        {
+          "name": "latency_yolo_refine_on_r1",
+          "status": "completed"
+        },
+        {
+          "name": "latency_yolo_baseline_on_r2",
+          "status": "completed"
+        },
+        {
+          "name": "latency_yolo_refine_on_r2",
+          "status": "completed"
+        },
+        {
+          "name": "robustness_yolo_baseline_on_s42",
+          "status": "completed"
+        },
+        {
+          "name": "robustness_yolo_refine_on_s42",
+          "status": "completed"
+        },
+        {
+          "name": "robustness_yolo_baseline_on_s7",
+          "status": "completed"
+        },
+        {
+          "name": "robustness_yolo_refine_on_s7",
+          "status": "completed"
+        }
+      ]
+    },
+    "yolo_b": {
+      "finished": true,
+      "smoke_minutes": 9.5,
+      "runs": [
+        {
+          "name": "yolo_baseline_on_s21",
+          "status": "completed",
+          "attempt": 1,
+          "minutes": 44.2,
+          "error": null
+        },
+        {
+          "name": "yolo_refine_on_s21",
+          "status": "completed",
+          "attempt": 1,
+          "minutes": 30.8,
+          "error": null
+        },
+        {
+          "name": "yolo_baseline_off_s21",
+          "status": "completed",
+          "attempt": 1,
+          "minutes": 33.0,
+          "error": null
+        },
+        {
+          "name": "yolo_refine_off_s21",
+          "status": "completed",
+          "attempt": 1,
+          "minutes": 37.8,
+          "error": null
+        },
+        {
+          "name": "yolo_baseline_on_s123",
+          "status": "completed",
+          "attempt": 1,
+          "minutes": 42.7,
+          "error": null
+        },
+        {
+          "name": "yolo_refine_on_s123",
+          "status": "completed",
+          "attempt": 1,
+          "minutes": 37.4,
+          "error": null
+        },
+        {
+          "name": "yolo_baseline_off_s123",
+          "status": "completed",
+          "attempt": 1,
+          "minutes": 29.8,
+          "error": null
+        },
+        {
+          "name": "yolo_refine_off_s123",
+          "status": "completed",
+          "attempt": 1,
+          "minutes": 34.6,
+          "error": null
+        }
+      ],
+      "extras": [
+        {
+          "name": "robustness_yolo_baseline_on_s21",
+          "status": "completed"
+        },
+        {
+          "name": "robustness_yolo_refine_on_s21",
+          "status": "completed"
+        },
+        {
+          "name": "robustness_yolo_baseline_on_s123",
+          "status": "completed"
+        },
+        {
+          "name": "robustness_yolo_refine_on_s123",
+          "status": "completed"
+        }
+      ]
+    },
+    "yolo_c": {
+      "finished": true,
+      "smoke_minutes": 9.9,
+      "runs": [
+        {
+          "name": "yolo_baseline_on_s2026",
+          "status": "completed",
+          "attempt": 1,
+          "minutes": 32.1,
+          "error": null
+        },
+        {
+          "name": "yolo_refine_on_s2026",
+          "status": "completed",
+          "attempt": 1,
+          "minutes": 35.1,
+          "error": null
+        },
+        {
+          "name": "yolo_baseline_off_s2026",
+          "status": "completed",
+          "attempt": 1,
+          "minutes": 33.0,
+          "error": null
+        },
+        {
+          "name": "yolo_refine_off_s2026",
+          "status": "completed",
+          "attempt": 1,
+          "minutes": 38.4,
+          "error": null
+        }
+      ],
+      "extras": [
+        {
+          "name": "robustness_yolo_baseline_on_s2026",
+          "status": "completed"
+        },
+        {
+          "name": "robustness_yolo_refine_on_s2026",
+          "status": "completed"
+        }
+      ]
+    }
+  }
+}

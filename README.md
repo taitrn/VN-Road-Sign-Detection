@@ -76,7 +76,18 @@ python -m analysis.eda --data-root data/processed
 
 Preprocessing letterboxes to 640, drops boxes whose shorter side is below 8 px **in all splits**, assigns whole dHash scene clusters to one split, and adds crops of minority classes to train only. Result: 2,660 / 438 / 371 images. Test scores therefore do not cover signs below 8 px.
 
-**Known limitation:** hashing did not separate all video sequences. At least 54 of the 371 test images (15%) show the same sign as an adjacent training frame (79, or 21%, by file number alone), so absolute scores are likely optimistic. See `python -m tools.leakage_check` and `results/leakage_check.json`.
+**Use the scene-level split.** Hashing did not separate the video sequences: in the published cache, 225 of the 371 test images (61%) show the same place as a training or validation image (SIFT + RANSAC, `results/split_audit_hash.json`). The final results use a split by scene, rebuilt from the same files (2,197 + 218 crops / 546 / 473 images; `results/split_audit_scene.json` finds no such pair):
+
+```bash
+python -m tools.scene_split build --cache data/processed --split configs/splits/scene_split.csv --output data/processed_scene
+python -m tools.scene_split audit --cache data/processed_scene --output results/split_audit_scene.json
+```
+
+## Final results
+
+20 YOLO26m and 6 Faster R-CNN runs on the scene-level split: [summary](results/scene/summary.md), [per run](results/scene/runs.csv), [report](report/main.pdf). P3 refinement does not improve small-sign AP (test, augmentation on: -1.6 ± 3.8 points, 95% interval, five seeds). The earlier runs on the hash-based split are in `results/runs.csv`; their scores are not comparable. The released `v1.0-checkpoints` belong to that earlier split.
+
+`python tools/kaggle_final_runs.py --job yolo_a|yolo_b|yolo_c|frcnn` repeats the runs on Kaggle (2x T4), and `python -m tools.import_final_runs --sessions DIR` imports the downloaded outputs.
 
 ## Dataset and experiment recipe
 
@@ -163,8 +174,8 @@ Cache identity and COCO interfaces follow the inspected MIT-licensed [IPCV refer
 
 ```bash
 python -m tools.collect_results          # refresh results/ from W&B (read-only)
-python -m tools.report_assets --data-root data/processed   # report tables and figures
-python -m tools.error_analysis --data-root data/processed --runs-dir outputs/yolo26m --runs RUN_A RUN_B   # needs predictions_test.json
+python -m tools.report_assets --data-root data/processed_scene --old-data-root data/processed   # report tables and figures
+python -m tools.error_analysis --data-root data/processed_scene --runs-dir RUNS --runs RUN_A RUN_B   # needs predictions_test.json
 python -m streamlit run demo/app.py      # optional viewer, needs .[demo]
 ```
 

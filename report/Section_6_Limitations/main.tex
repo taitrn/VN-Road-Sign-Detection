@@ -1,11 +1,10 @@
 \section{Limitations}
 \begin{itemize}
-\item \textbf{Residual leakage.} Most test images show places that also occur in training or validation. Absolute scores are therefore optimistic for new roads; a split by scene
-is needed to measure generalization.
-\item \textbf{Test reuse.} This test split was already evaluated in our earlier project, so it is not a blind holdout. It was not used here for model
-selection, and we report validation effects next to test effects.
-\item \textbf{Statistical power.} With three to five seeds and correlated test frames, the study argues against an AP$_S$ benefit above about six points but cannot exclude a smaller one.
-At the observed spread of the paired AP$_S$ effect, an interval of $\pm2$ points would need more than 20 paired seeds.
+\item \textbf{Few scenes.} The test set has 473 images but only 15 scenes and 28 of the 52 classes. Scores for single classes are therefore uncertain, and 24 classes are not measured.
+The scene groups come from an automatic criterion; two visits to one place from very different viewpoints could still be separated.
+\item \textbf{Choice of the recipe.} The training settings were chosen earlier on the hash-based split, whose training and validation images include some images of the new test set. We did not tune them again. This
+concerns the recipe shared by all models, not the trained weights.
+\item \textbf{Statistical power.} With five seeds the intervals of the paired AP$_S$ effect are 3 to 4 points wide on each side. The study argues against a large benefit but cannot exclude a gain of one or two points.
 \item \textbf{Single design.} We tested one branch at one neck position with one initial scale. Other refinement designs may behave differently.
 We did not run a stride-4 head, larger inputs or sliced inference, so we do not claim an advantage over them.
 \item \textbf{Data.} Boxes below 8 pixels were removed from all splits, so the results say nothing about smaller signs. Most images show clear daytime scenes.
