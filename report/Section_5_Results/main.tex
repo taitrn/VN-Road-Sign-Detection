@@ -28,7 +28,7 @@ budget; AP$_S$ of Faster R-CNN was computed from its saved predictions, and YOLO
 With augmentation, the mean change is $-0.9\pm4.8$ points in test mAP and $-0.0\pm5.7$ in test AP$_S$; three seeds improve and two
 get worse, and validation points the same way ($-0.7\pm2.2$ mAP). Without augmentation, test AP$_S$ rises for all three seeds
 ($+3.5$ on average), but the interval includes zero and validation AP$_S$ is unchanged ($-0.2\pm0.4$). Had we stopped after the first two
-seeds, as in an interim analysis of this study, we would have reported a gain of 3.3 AP$_S$ points with augmentation. It disappeared with three more seeds.
+seeds, as in an interim analysis of this study, we would have reported a gain of 3.3 AP$_S$ points with augmentation. It disappeared with three more seeds. With augmentation, the targets for AP$_S$ and mAP are missed on validation and test; only the latency target is met (Sect.~\ref{sec:cost}).
 
 \textbf{Augmentation (Q2).} Online augmentation has the largest and most stable effect in the study. Over the three common seeds it raises
 baseline test mAP by $9.6\pm1.7$ points, test AP$_S$ by $10.3\pm1.2$ and validation mAP by $4.4\pm0.5$. These intervals exclude zero, so
@@ -52,7 +52,8 @@ $-0.1\pm2.9$ mAP and $+0.7\pm4.0$ AP$_S$. The conclusion is the same for either 
 \textbf{Why does the branch not help?} The learned scale offers a partial explanation. It starts at $\alpha=0.05$ and falls in all eight
 primary runs. Compared at epoch 20, which every run reached, it lies between 0.013 and 0.014 without augmentation and between 0.009 and 0.011 with it.
 Since $\alpha$ has no weight decay, the detection loss itself reduced the branch, and more strongly when augmentation already supplied small and varied objects. The
-gain of the last BatchNorm can compensate for part of $\alpha$, so this is evidence of limited use and not proof that the branch is inactive. A second
+last BatchNorm does not compensate: the effective gain, $\alpha$ times the RMS of its scale, stays within 1\% of $\alpha$. The model thus remains close to the pretrained P3 feature. The decreasing weight of the
+one-to-many loss, the only gradient source of the branch, may add to this. A third
 reason may be that the branch works on features already at stride 8: it can reweight them, but it cannot recover detail that the
 backbone has discarded.
 
@@ -78,14 +79,9 @@ viewer, mAP falls by half, and at $\sigma=25$ detection fails. The training imag
 is only geometric, so photometric augmentation is the obvious next step. Refinement does not change this picture. Its two large gains (darkness and
 noise, seed 123) have the opposite sign for seed 2026.
 
-\textbf{Rare classes.} We group the test classes by their number of training boxes. The mean AP of the repeated runs (seeds 123 and 2026) is 35.5 for baseline and 38.3 for refinement for the eight classes
-with fewer than 30 boxes, 64.5 and 63.9 for the 14 classes with 30--150, and 74.1 and 74.8 for the 16 classes above. Class frequency is thus associated with a gap of more than 35 points,
-far more than refinement does. The small gain on rare classes rests on 99 boxes and two seeds, so we do not interpret it.
-
-\textbf{Isolated test images.} We repeat the comparison on test images without a training or validation image within three file numbers (143 images, 367 boxes, 26 classes). Refinement changes mAP by $+4.3$ points for
-seed 123 and $+0.6$ for seed 2026. With a stricter distance of ten numbers only 35 images (53 boxes, 7 classes) remain, and the changes are $-2.0$ and $-7.5$. The sign depends on the
-subset, so isolated images give no support for refinement either; they mainly show that this split is too small to answer the question without
-neighboring frames.
+\textbf{Rare classes.} We group the test classes by their number of training boxes. The mean AP over five seeds is 44.1 for baseline and 42.4 for refinement for the eight classes
+with fewer than 30 boxes, 65.9 and 63.6 for the 14 classes with 30--150, and 73.4 and 74.0 for the 16 classes above. Class frequency is thus associated with a gap of about 30 points,
+far more than refinement changes.
 
 \subsection{Cost}
 \label{sec:cost}
@@ -96,7 +92,7 @@ iterations, three interleaved repetitions) a forward pass with NMS takes 56.4~ms
 \subsection{Error Analysis}
 \label{sec:errors}
 \begin{table}[t]
-\caption{Outcome of the test boxes by size (\%, seeds 123 and 2026 of the repeated runs, with augmentation). Detections with score $\geq0.25$ are
+\caption{Outcome of the test boxes by size (\%, all five seeds with augmentation). Detections with score $\geq0.25$ are
 matched at IoU $\geq0.5$ regardless of class; ``class'' means located but misclassified.}
 \label{tab:errors}
 \centering
@@ -107,16 +103,16 @@ matched at IoU $\geq0.5$ regardless of class; ``class'' means located but miscla
 \begin{figure}[t]
 \centering
 \includegraphics[width=\textwidth]{Images/examples.pdf}
-\caption{Test crops for YOLO26m + augmentation + P3 refinement (seed 123). Green: correct; red: missed; orange: wrong class;
+\caption{Test crops for YOLO26m + augmentation + P3 refinement (repeated run, seed 123). Green: correct; red: missed; orange: wrong class;
 purple: detection without a matching label. The sign in (d) appears to be real but is not annotated. Images: VNTS~\cite{vnts}, CC BY-SA 4.0.}
 \label{fig:examples}
 \end{figure}
 
-Table~\ref{tab:errors} and Fig.~\ref{fig:examples} cover the repeated runs, whose predictions we saved. Refinement does not improve any size
-group clearly: for the smallest signs the correct share falls from 82.0\% to 80.5\%. Most losses are missed signs (9--15\%), followed by
-wrong classes (5--8\%). Three patterns recur.
+Table~\ref{tab:errors} and Fig.~\ref{fig:examples} show the outcomes. Refinement does not improve any size
+group clearly: for the smallest signs the correct share is 80.7\% without and 80.9\% with it. Most losses are missed signs (10--13\%), followed by
+wrong classes (6--8\%). Three patterns recur.
 
-\emph{Rare look-alike classes.} The curve warning W.201b is mostly labelled as its mirror image W.201a or as W.207 in all four models and has an AP of only
+\emph{Rare look-alike classes.} The curve warning W.201b is mostly labelled as its mirror image W.201a or as W.207 in both models and has a mean AP of only
 3\%; it has 27 training boxes against 144 for W.201a. P.103a is similarly confused with P.123a.
 
 \emph{Scene-level failures.} Of the 36 test boxes of W.201b, 34 come from one run of consecutive frames, and the missed height-limit signs

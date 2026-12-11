@@ -30,7 +30,7 @@ frame stored sideways. Images: VNTS~\cite{vnts}, CC BY-SA 4.0.}
 
 \subsection{Preprocessing and Splits}
 We reuse the processed data of~\cite{co3057}. (1)~Boxes whose shorter side is below 8 pixels at the 640 scale are removed
-(811 boxes, 9.7\%), since they keep too little detail to identify the class. (2)~Images are clustered by a 1024-bit difference hash (Hamming distance at most 380). (3)~Whole clusters are assigned to
+(811 boxes, 9.7\%), since they keep too little detail to identify the class. This empties 52 images whose signs remain visible, so correct detections there count as false positives. (2)~Images are clustered by a 1024-bit difference hash (Hamming distance at most 380). (3)~Whole clusters are assigned to
 train, validation or test, with all 52 classes present in train.
 (4)~253 context crops of 37 minority classes, with mild scaling, blur and contrast changes, are added to train only, to reduce the imbalance.
 (5)~Images are letterboxed to $640\times640$ with grey padding, which keeps round and triangular signs undistorted. (6)~Hashes are
@@ -54,12 +54,11 @@ Test & 371 & 0 & 829 & 2.23 & 38 & 76.2\% \\
 \end{table}
 
 \textbf{Leakage prevention and audit.} Frames of one video are strongly correlated, so a random image-level split would leak scenes; steps 2, 3 and 6 are
-meant to prevent this. While preparing this report we checked the result with a second criterion, the frame number in the file name, and found
-that hashing is not sufficient. Of the 371 test images, 79 (21\%) have a directly adjacent number in the training set. Some of these pairs span a scene change, so we call a pair confirmed
-only if both images show a sign of the same class at nearly the same place (box centers within 80 pixels); this holds for 54 test images (15\%). One portrait clip of 39
-frames is spread over training (17), validation (17) and test (5). All these pairs differ by more than the hash threshold, because camera motion shifts fine
-texture, yet they show the same signs (Fig.~\ref{fig:samples}a,b). \emph{Absolute scores in this paper are therefore likely optimistic.} The comparison between models is less affected, because all models use the same
-images, but we also report results on test images without such neighbors (Sect.~\ref{sec:robust}).
+meant to prevent this. While preparing this report we audited the result with an independent criterion: we matched each test image to its four most similar training and validation images with SIFT
+features and a RANSAC fundamental matrix. For 225 of the 371 test images (61\%) at least 50 matches are geometrically consistent, so both images show the same physical place (Fig.~\ref{fig:samples}a,b).
+One portrait clip of 39 frames is spread over training (17), validation (17) and test (5). Hashing misses these pairs because camera motion shifts the fine texture that the hash encodes.
+When we group frames into scenes by visual similarity, only 10 test images belong to a scene without training or validation images. \emph{Absolute scores in this paper therefore measure recognition in known scenes, not generalization to new
+roads.} The comparison between models is less affected, because all models use the same images.
 
 \subsection{Training Protocol}
 Table~\ref{tab:protocol} lists the settings and the reason for each. Online augmentation consists of Mosaic and up to 10\% scale and translation jitter.
@@ -79,7 +78,7 @@ Initialization & COCO weights, all layers trainable & small dataset; signs diffe
 Optimizer & AdamW~\cite{adamw}, lr $2\times10^{-4}$, weight decay $5\times10^{-4}$ & stable fine-tuning with a small batch \\
 Schedule & 3 warm-up epochs, cosine decay, at most 50 epochs & protects pretrained weights at the start \\
 Batch, precision & 8 in total on two Tesla T4, mixed precision & same for all detectors trained here \\
-Mosaic & disabled for the last 10 scheduled epochs & final adaptation to natural images \\
+Mosaic & disabled after epoch 40 & adaptation to natural images; early stopping came first in 7 of 10 runs \\
 Model selection & best validation mAP, patience 10 epochs & the test set plays no role in selection \\
 Seeds & 42, 7, 21 in all cells; also 123, 2026 with augmentation & paired comparison; more seeds for the final setting \\
 \bottomrule
@@ -103,7 +102,7 @@ Q1 Does refinement help small signs? & refine vs.\ baseline, same seed & Tables~
 Q2 Does the effect depend on augmentation? & same, with augmentation on and off (ablation) & Table~\ref{tab:paired} \\
 Q3 How large is run-to-run variation? & five configurations trained twice & Table~\ref{tab:rerun} \\
 Q4 How does it compare with other detectors? & Faster R-CNN, separately tuned YOLO26m & Table~\ref{tab:main} \\
-Q5 Does it generalize to harder conditions? & degraded images, rare classes, isolated frames & Table~\ref{tab:robust}, Sect.~\ref{sec:robust} \\
+Q5 Does it generalize to harder conditions? & degraded images, rare classes & Table~\ref{tab:robust}, Sect.~\ref{sec:robust} \\
 Q6 What does it cost? & parameters, GFLOPs, latency, memory & Sect.~\ref{sec:cost} \\
 \bottomrule
 \end{tabular}
@@ -113,7 +112,7 @@ Q6 What does it cost? & parameters, GFLOPs, latency, memory & Sect.~\ref{sec:cos
 hardware type; only experiment logging was switched off in the second runs. The five cells were fixed before any of their primary results existed. The likely
 source of the differences is nondeterministic GPU arithmetic in multi-GPU training. The planned 16-run
 matrix is the only source of the YOLO26m rows in Table~\ref{tab:main} and of Table~\ref{tab:paired}; the second runs were never selected in place of a primary run. They are used to estimate variation
-(Table~\ref{tab:rerun}) and, because we kept their checkpoints and predictions, for the analyses in Sects.~\ref{sec:robust}--\ref{sec:errors}.
+(Table~\ref{tab:rerun}) and for the degraded-image test in Sect.~\ref{sec:robust}.
 
 \textbf{Baselines and unequal budgets.} The direct baseline is the unmodified YOLO26m under the identical protocol. As a second architecture we trained one Faster R-CNN R50-FPN in the same code
 base (marked $\ddagger$: seed 42, 20 epochs of SGD, batch 8, no augmentation). We also reuse, without retraining, the five-seed test results of our earlier

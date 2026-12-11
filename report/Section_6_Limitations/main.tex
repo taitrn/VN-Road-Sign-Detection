@@ -1,7 +1,7 @@
 \section{Limitations}
 \begin{itemize}
-\item \textbf{Residual leakage.} Neighboring frames of the same video occur in different splits. Absolute scores are likely optimistic for new roads; a split by video sequence
-is needed to measure generalization properly.
+\item \textbf{Residual leakage.} Most test images show places that also occur in training or validation. Absolute scores are therefore optimistic for new roads; a split by scene
+is needed to measure generalization.
 \item \textbf{Test reuse.} This test split was already evaluated in our earlier project, so it is not a blind holdout. It was not used here for model
 selection, and we report validation effects next to test effects.
 \item \textbf{Statistical power.} With three to five seeds and correlated test frames, the study argues against an AP$_S$ benefit above about six points but cannot exclude a smaller one.
