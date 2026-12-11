@@ -58,7 +58,8 @@ The YOLO26m objective is unchanged. The network has a one-to-many and a one-to-o
 \label{eq:loss}
 \end{equation}
 where $\mathcal{L}_{\mathrm{BCE}}$ is the binary cross-entropy over classes, $\mathcal{L}_{1}$ is the distance to the four box
-sides and $w$ falls from 0.8 to 0.1 during training. CIoU,
+sides and $w$ falls from 0.8 to 0.1 during training. The one-to-one branch receives detached features, so only the one-to-many loss trains our branch, with a
+decreasing weight; we therefore evaluate the one-to-many head with class-wise NMS for all models. CIoU,
 $\mathcal{L}_{\mathrm{CIoU}}=1-\mathrm{IoU}+\rho^2(b,b^{gt})/c^2+\beta v$~\cite{ciou}, also considers center distance
 $\rho$ and aspect ratio $v$, so it gives a useful gradient even when a tiny predicted box does not yet overlap its target. Keeping the loss, label assignment, head and schedule fixed
 means that a paired difference comes from the branch and not from a different objective.

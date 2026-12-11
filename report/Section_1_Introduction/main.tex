@@ -14,7 +14,8 @@ survive strong online augmentation?}
 \end{quote}
 
 \noindent\textbf{Hypothesis.} Refinement increases AP$_S$ over unmodified YOLO26m for the same seed, data, schedule and
-augmentation setting, at under 1\% additional parameters and computation.
+augmentation setting, at under 1\% additional parameters and computation. Before the final runs we set three targets: a mean paired gain of at least 1 point in
+AP$_S$, no more than 0.5 points lost in mAP, and at most 10\% more latency.
 
 \medskip
 \noindent\textbf{Contributions.}
@@ -24,5 +25,5 @@ path, and it starts close to identity so that pretrained weights remain useful.
 \item A paired $2\times2$ factorial evaluation (refinement $\times$ online augmentation, 16 runs) with per-seed effects
 on validation and test data, a measurement of run-to-run variation from five repeated runs, and tests on degraded images.
 \item An analysis of a negative result: the learned scale shrinks in every run, errors are tied to a few scenes and classes, and
-an audit finds neighboring video frames across the splits of this benchmark.
+an audit finds the same scenes on both sides of the splits of this benchmark.
 \end{itemize}

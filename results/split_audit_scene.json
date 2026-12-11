@@ -1,0 +1,126 @@
+{
+  "method": "SIFT + RANSAC against the 4 most similar frames of the other splits (test vs train+val, val vs train)",
+  "splits": {
+    "val": {
+      "images": 546,
+      "matches_at_least_20": 0,
+      "matches_at_least_30": 0,
+      "matches_at_least_50": 0,
+      "matches_at_least_100": 0
+    },
+    "test": {
+      "images": 473,
+      "matches_at_least_20": 7,
+      "matches_at_least_30": 1,
+      "matches_at_least_50": 0,
+      "matches_at_least_100": 0
+    }
+  },
+  "strongest": [
+    {
+      "inliers": 33,
+      "images": [
+        "1347",
+        "1241"
+      ]
+    },
+    {
+      "inliers": 27,
+      "images": [
+        "1423",
+        "1056"
+      ]
+    },
+    {
+      "inliers": 25,
+      "images": [
+        "1421",
+        "1056"
+      ]
+    },
+    {
+      "inliers": 24,
+      "images": [
+        "1420",
+        "1055"
+      ]
+    },
+    {
+      "inliers": 22,
+      "images": [
+        "1418",
+        "1054"
+      ]
+    },
+    {
+      "inliers": 22,
+      "images": [
+        "0907",
+        "0960"
+      ]
+    },
+    {
+      "inliers": 21,
+      "images": [
+        "1418",
+        "1055"
+      ]
+    },
+    {
+      "inliers": 20,
+      "images": [
+        "0909",
+        "0960"
+      ]
+    },
+    {
+      "inliers": 18,
+      "images": [
+        "1420",
+        "1056"
+      ]
+    },
+    {
+      "inliers": 18,
+      "images": [
+        "1420",
+        "1053"
+      ]
+    },
+    {
+      "inliers": 18,
+      "images": [
+        "1415",
+        "1051"
+      ]
+    },
+    {
+      "inliers": 18,
+      "images": [
+        "1414",
+        "1049"
+      ]
+    },
+    {
+      "inliers": 18,
+      "images": [
+        "1272",
+        "0814"
+      ]
+    },
+    {
+      "inliers": 18,
+      "images": [
+        "1270",
+        "0814"
+      ]
+    },
+    {
+      "inliers": 18,
+      "images": [
+        "1266",
+        "0794"
+      ]
+    }
+  ]
+}
