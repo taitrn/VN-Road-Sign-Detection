@@ -28,7 +28,7 @@ effect of the branch is separated from that of Mosaic and geometric jitter. All 
 split and the same COCO evaluator. The hypothesis is not supported. With augmentation, the paired change in small-object AP
 is $-0.0\pm5.7$ points (95\% interval, five seeds); without it, test AP$_S$ rises in all three seeds ($+3.5\pm6.7$) but
 validation AP$_S$ does not. Repeating five runs with identical seeds shows why small gains are hard to establish here: the
-same configuration varies by up to 6.7 mAP points. Online augmentation, in contrast, gives a consistent gain of 9.6 points.
+same configuration varies by up to 6.7 mAP points. Online augmentation, in contrast, gives a consistent gain of 9.6 test mAP points.
 \keywords{Object detection \and Traffic signs \and Small objects \and YOLO.}
 \end{abstract}
 
@@ -185,7 +185,8 @@ components. (Q3) \emph{How does the detector compare with other methods?} Faster
 (Q4) \emph{What does it cost?} Parameters, GFLOPs and latency.
 
 \textbf{Repeated runs.} Five cells with augmentation were executed twice with the same commit, library versions, data, seed and
-hardware type. Multi-GPU training with mixed precision is not bitwise deterministic, so the two runs differ. The planned 16-run
+hardware type; only experiment logging was switched off in the second runs. The five cells were fixed before any of their primary results existed. The likely
+source of the differences is nondeterministic GPU arithmetic in multi-GPU training. The planned 16-run
 matrix is the only source of Tables~\ref{tab:main} and~\ref{tab:paired}; the second runs are used to estimate variation
 (Table~\ref{tab:rerun}) and were never selected in place of a primary run.
 
@@ -247,8 +248,8 @@ identical runs, estimated from the five duplicates, is 2.3 points for mAP and 2.
 failure, so we keep it. As a sensitivity check, averaging the two runs of each duplicated cell changes the paired effect with augmentation to
 $-0.1\pm2.9$ mAP and $+0.7\pm4.0$ AP$_S$. The conclusion is the same for either choice.
 
-\textbf{Why does the branch not help?} The learned scale offers a partial explanation. It starts at $\alpha=0.05$ and ends between 0.012 and 0.014
-without augmentation and between 0.008 and 0.010 with it, in all eight primary runs. Weight decay alone is far too weak to cause this, so the
+\textbf{Why does the branch not help?} The learned scale offers a partial explanation. It starts at $\alpha=0.05$ and falls in all eight
+primary runs. Compared at epoch 20, which every run reached, it lies between 0.013 and 0.014 without augmentation and between 0.009 and 0.011 with it. Weight decay alone is far too weak to cause this, so the
 optimizer actively reduced the branch, and more strongly when augmentation already supplied small and varied objects. The
 gain of the last BatchNorm can compensate for part of $\alpha$, so this is evidence of limited use and not proof that the branch is inactive. A second
 reason may be that the branch works on features already at stride 8: it can reweight them, but it cannot recover detail that the
@@ -262,7 +263,7 @@ augmentation is enabled, but the data are too few to claim an interaction.
 \textbf{Comparison with other detectors (Q3).} YOLO26m is ahead of Faster R-CNN on this data, both for the reused results and
 for the single run in our code base. The gap also contains recipe differences, as noted above. Our shorter recipe
 with Mosaic and jitter reaches $64.5\pm1.8$ mAP, close to the separately tuned YOLO26m ($63.0\pm1.7$). In the earlier study YOLO26m also ran
-faster on a T4 (30.2 vs.\ 12.5 frames per second).
+about 2.4 times faster than Faster R-CNN on a T4; its timing procedure differs from ours, so only the ratio is quoted.
 
 \textbf{Cost (Q4).} Refinement adds 0.17\% parameters and 0.6\% GFLOPs. On one T4 (FP32, batch 1, $640\times640$, 20 warm-up and 100 timed
 iterations, three interleaved repetitions) a forward pass with NMS takes 56.4~ms without and 57.5~ms with the branch, and peak memory is
@@ -317,7 +318,7 @@ steps are a stride-4 level, which adds resolution instead of reweighting existin
 classes, and an evaluation at night and in rain.
 
 \subsubsection*{Acknowledgements and disclosure.} The preprocessing pipeline and the results marked $\dagger$ come from our CO3057 course project~\cite{co3057}. AI assistance (Claude)
-was used for translation, drafting and code integration; the authors checked the content and are responsible for it.
+was used for translation, drafting, code integration, analysis scripts and running the repeated experiments; the authors checked the content and are responsible for it.
 Code, configurations and per-run results: \url{https://github.com/taitrn/VN-Road-Sign-Detection}.
 
 \bibliographystyle{splncs04}
