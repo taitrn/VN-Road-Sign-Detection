@@ -91,14 +91,13 @@ viewer, mAP falls from 36.4 to 26.1, and at $\sigma=25$ detection fails. Our onl
 step. Refinement does not change this picture. Its interval excludes zero only at $\sigma=25$, where both models are close to zero AP, and this is one of nine conditions.
 
 \textbf{Rare classes.} We group the 28 test classes by their number of training boxes. With augmentation, the mean AP over five seeds is 0.1 for the baseline and 0.9 with refinement for the seven classes
-with fewer than 30 boxes, 40.7 and 37.5 for the 10 classes with 30--150, and 55.7 and 55.4 for the 11 classes above. Rare classes are thus not recognized in new
-scenes at all, and this alone limits mAP: a quarter of the test classes contributes almost nothing.
+with fewer than 30 boxes, 40.7 and 37.5 for the 10 classes with 30--150, and 55.7 and 55.4 for the 11 classes above. Rare classes are thus not recognized in new scenes, which limits mAP.
 
 \subsection{Cost}
 \label{sec:cost}
 Refinement adds 0.17\% parameters and 0.6\% GFLOPs (Q7). On one T4 (FP32, batch 1, $640\times640$, 20 warm-up and 100 timed
 iterations, three interleaved repetitions) a forward pass with NMS takes 58.4~ms without and 60.2~ms with the branch (+3.2\%), and peak memory is
-249~MiB for both. Repetitions of the same model differ by up to 3.7~ms, so the added latency is within measurement noise.
+249~MiB for both. Repetitions of one model differ by up to 3.7~ms, so this is within measurement noise.
 
 \subsection{Error Analysis}
 \label{sec:errors}
@@ -119,14 +118,10 @@ purple: detection without a matching label. The sign at the right edge of (d) is
 \label{fig:examples}
 \end{figure}
 
-Table~\ref{tab:errors} and Fig.~\ref{fig:examples} show the outcomes. Size matters: only 40\% of the smallest signs are found with the right class, against 75\% of those
-above $32^2$ pixels, and 43\% of the smallest are missed. Refinement improves no size group; for the smallest signs the correct share is 40.2\% without and 38.3\% with it. Three patterns recur.
+Size matters (Table~\ref{tab:errors}, Fig.~\ref{fig:examples}): only 40\% of the smallest signs are found with the right class, against 75\% of those above $32^2$ pixels, and 43\% are missed. Refinement improves no size group; for the smallest signs the correct share is 40.2\% without and 38.3\% with it. Three patterns recur.
 
-\emph{Look-alike classes.} The most frequent confusion is between P.131a (no parking) and P.130 (no stopping and parking), which differ by one diagonal bar: 36\% of the P.131a
-boxes are labelled P.130 by the baseline. The curve warning W.201b has 26 training boxes and an AP of zero on its 58 test boxes; it is
-taken for its mirror image W.201a or for W.224.
+\emph{Look-alike classes.} P.131a (no parking) and P.130 (no stopping and parking) differ by one diagonal bar and are confused most often: the baseline labels 36\% of the P.131a boxes as P.130. The curve warning W.201b (26 training boxes) has zero AP; it is taken for its mirror image W.201a or for W.224.
 
-\emph{Scene-level failures.} Half of the 28 test classes occur in only one test scene. Each class contributes $1/28$ of mAP, so one scene flipping between two classes can move the
-score by several points, which fits the variation found above.
+\emph{Scene-level failures.} Half of the 28 test classes occur in only one test scene. Each class is $1/28$ of mAP, so one scene can move it by several points.
 
 \emph{Label gaps.} Some false positives are real signs without annotation (Fig.~\ref{fig:examples}d), so precision is slightly underestimated for all models.
