@@ -22,17 +22,12 @@
   },
   "adjacent_train_test_pairs": {
     "count": 84,
-    "dhash_min": 375,
-    "dhash_median": 458.0,
-    "dhash_max": 548,
+    "confirmed_same_sign": 55,
+    "test_images_confirmed": 54,
+    "dhash_min": 382,
+    "dhash_median": 461.0,
+    "dhash_max": 553,
     "closest": [
-      {
-        "distance": 375,
-        "images": [
-          968,
-          969
-        ]
-      },
       {
         "distance": 382,
         "images": [
@@ -41,24 +36,31 @@
         ]
       },
       {
-        "distance": 387,
-        "images": [
-          424,
-          425
-        ]
-      },
-      {
-        "distance": 389,
-        "images": [
-          847,
-          848
-        ]
-      },
-      {
-        "distance": 391,
+        "distance": 383,
         "images": [
           875,
           876
+        ]
+      },
+      {
+        "distance": 383,
+        "images": [
+          968,
+          969
+        ]
+      },
+      {
+        "distance": 388,
+        "images": [
+          1152,
+          1153
+        ]
+      },
+      {
+        "distance": 393,
+        "images": [
+          847,
+          848
         ]
       }
     ]

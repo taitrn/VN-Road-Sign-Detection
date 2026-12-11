@@ -2,9 +2,10 @@
 
     python -m tools.leakage_check --data-root data/processed [--runs-dir DIR --runs A B ...]
 
-File names keep the order of the source video, so image k and k+1 are usually consecutive samples. The check counts
-evaluation images with a training image within a few file numbers, reports their dHash distance (the criterion used
-by the preprocessing), and scores saved test predictions on the images that have no such neighbour.
+File names keep the order of the source video, so image k and k+1 are often consecutive frames, but a pair can also
+span a scene change. Counts by file number are therefore upper bounds. A pair is `confirmed` when both images show a sign
+of the same class whose box centres are at most 80 px apart (640 px canvas). The check also reports the dHash distance
+used by the preprocessing and scores saved test predictions on the images without a neighbour in train or val.
 """
 from __future__ import annotations
 
@@ -28,15 +29,12 @@ def neighbours(split_of: dict[int, str], split: str, others: set[str], window: i
             and any(split_of.get(k + d) in others for d in range(-window, window + 1) if d)}
 
 
-def dhash(path: Path, size: int = 32) -> np.ndarray:
-    """1024-bit difference hash of the image without its grey letterbox border."""
-    from PIL import Image
-    from tools.robustness import content_box
-    with Image.open(path) as image:
-        rgb = np.asarray(image.convert("RGB"))
-    y0, y1, x0, x1 = content_box(rgb)
-    grey = np.asarray(Image.fromarray(rgb[y0:y1, x0:x1]).convert("L").resize((size + 1, size), Image.Resampling.BILINEAR), int)
-    return (grey[:, 1:] > grey[:, :-1]).ravel()
+def same_sign(first: list[dict], second: list[dict], limit: float = 80.0) -> bool:
+    """Both images contain a box of one class at nearly the same place (xywh boxes, pixels)."""
+    centre = lambda b: (b["bbox"][0] + b["bbox"][2] / 2, b["bbox"][1] + b["bbox"][3] / 2)
+    return any(a["category_id"] == b["category_id"]
+               and ((centre(a)[0] - centre(b)[0]) ** 2 + (centre(a)[1] - centre(b)[1]) ** 2) ** 0.5 <= limit
+               for a in first for b in second)
 
 
 def subset(truth: dict, keep: set[int]) -> dict:
@@ -55,8 +53,14 @@ def main(argv=None) -> dict:
     from vn_tsd.eval.coco_eval import coco_metrics
 
     cache = load_cache({"data": {"root": args.data_root, "class_table": "configs/classes.csv"}}, splits=("train", "val", "test"))
-    path_of, split_of = {}, {}
+    from analysis.helpers.image_utils import calculate_dhash
+    path_of, split_of, boxes_of = {}, {}, {}
     for split, records in cache.records.items():
+        truth = cache.ground_truth(split)
+        stem = {i["id"]: Path(i["file_name"]).stem for i in truth["images"]}
+        for a in truth["annotations"]:
+            if "aug" not in stem[a["image_id"]]:
+                boxes_of.setdefault(int(stem[a["image_id"]]), []).append(a)
         for record in records:
             if "aug" not in record["path"].stem:
                 path_of[int(record["path"].stem)], split_of[int(record["path"].stem)] = record["path"], split
@@ -66,10 +70,13 @@ def main(argv=None) -> dict:
         total = sum(s == split for s in split_of.values())
         result["neighbours"][key] = dict(images=total, **{f"within_{w}": len(neighbours(split_of, split, others, w)) for w in (1, 3, 10)})
     pairs = [(k, k + 1) for k in split_of if {split_of[k], split_of.get(k + 1)} == {"train", "test"}]
-    hashes = {k: dhash(path_of[k]) for pair in pairs for k in pair}
+    confirmed = [p for p in pairs if same_sign(boxes_of.get(p[0], []), boxes_of.get(p[1], []))]
+    hashes = {k: calculate_dhash(path_of[k], hash_size=32, strip_padding=True) for pair in pairs for k in pair}
     distance = sorted((int((hashes[a] != hashes[b]).sum()), a, b) for a, b in pairs)
     values = [d for d, _, _ in distance]
-    result["adjacent_train_test_pairs"] = dict(count=len(pairs), dhash_min=min(values), dhash_median=float(np.median(values)),
+    result["adjacent_train_test_pairs"] = dict(count=len(pairs), confirmed_same_sign=len(confirmed),
+                                               test_images_confirmed=len({k for p in confirmed for k in p if split_of[k] == "test"}),
+                                               dhash_min=min(values), dhash_median=float(np.median(values)),
                                                dhash_max=max(values), closest=[dict(distance=d, images=[a, b]) for d, a, b in distance[:5]])
     truth = cache.ground_truth("test")
     number = {int(Path(i["file_name"]).stem): i["id"] for i in truth["images"]}

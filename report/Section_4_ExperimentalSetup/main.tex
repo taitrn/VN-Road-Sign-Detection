@@ -11,7 +11,7 @@ coordinates, and 25 images without signs are kept as negatives. We found four is
 (1)~\emph{Imbalance}: the most frequent class has 1{,}071 boxes, the rarest 3, and 13 classes
 have fewer than 30. (2)~\emph{Near-duplicates}: the frames come from continuous video; hashing groups them into 314 clusters, and six clusters hold 61\%
 of the images. (3)~\emph{Position and scene bias}: 71\% of the sign centers lie in the upper half of the frame, and almost all scenes are sharp daytime images. (4)~\emph{Noise}: some
-visible signs have no label (Sect.~\ref{sec:errors}), and frames of one portrait video are stored sideways (Fig.~\ref{fig:samples}d).
+visible signs have no label (Sect.~\ref{sec:errors}), and the 39 frames of one portrait clip are stored sideways (Fig.~\ref{fig:samples}d).
 
 \begin{figure}[t]
 \centering
@@ -55,10 +55,11 @@ Test & 371 & 0 & 829 & 2.23 & 38 & 76.2\% \\
 
 \textbf{Leakage prevention and audit.} Frames of one video are strongly correlated, so a random image-level split would leak scenes; steps 2, 3 and 6 are
 meant to prevent this. While preparing this report we checked the result with a second criterion, the frame number in the file name, and found
-that hashing is not sufficient. Of the 371 test images, 79 (21\%) have a directly adjacent frame in the training set, and 228 (61\%) have a training or validation frame within three
-numbers. Most such pairs differ by more than the hash threshold because camera motion shifts fine texture, yet many show the same signs
-(Fig.~\ref{fig:samples}a,b). \emph{Absolute scores in this paper are therefore likely optimistic.} The comparison between models is less affected, because all models use the same
-images, but we also report results on the 143 test images without such a neighbor (Sect.~\ref{sec:robust}).
+that hashing is not sufficient. Of the 371 test images, 79 (21\%) have a directly adjacent number in the training set. Some of these pairs span a scene change, so we call a pair confirmed
+only if both images show a sign of the same class at nearly the same place (box centers within 80 pixels); this holds for 54 test images (15\%). One portrait clip of 39
+frames is spread over training (17), validation (17) and test (5). All these pairs differ by more than the hash threshold, because camera motion shifts fine
+texture, yet they show the same signs (Fig.~\ref{fig:samples}a,b). \emph{Absolute scores in this paper are therefore likely optimistic.} The comparison between models is less affected, because all models use the same
+images, but we also report results on test images without such neighbors (Sect.~\ref{sec:robust}).
 
 \subsection{Training Protocol}
 Table~\ref{tab:protocol} lists the settings and the reason for each. Online augmentation consists of Mosaic and up to 10\% scale and translation jitter.

@@ -82,9 +82,10 @@ noise, seed 123) have the opposite sign for seed 2026.
 with fewer than 30 boxes, 64.5 and 63.9 for the 14 classes with 30--150, and 74.1 and 74.8 for the 16 classes above. Class frequency is thus associated with a gap of more than 35 points,
 far more than refinement does. The small gain on rare classes rests on 99 boxes and two seeds, so we do not interpret it.
 
-\textbf{Isolated test images.} On the 143 test images (367 boxes, 26 classes) without a training or validation frame within three numbers, refinement changes mAP by $+4.3$ points for
-seed 123 and $+0.6$ for seed 2026, and AP$_S$ by $+4.9$ and $+0.1$. Both signs are positive, but with two seeds and a known spread of more than two points between identical runs
-this is not sufficient evidence. It shows that the leakage does not hide a clear loss, and it motivates repeating the study on a split by video sequence.
+\textbf{Isolated test images.} We repeat the comparison on test images without a training or validation image within three file numbers (143 images, 367 boxes, 26 classes). Refinement changes mAP by $+4.3$ points for
+seed 123 and $+0.6$ for seed 2026. With a stricter distance of ten numbers only 35 images (53 boxes, 7 classes) remain, and the changes are $-2.0$ and $-7.5$. The sign depends on the
+subset, so isolated images give no support for refinement either; they mainly show that this split is too small to answer the question without
+neighboring frames.
 
 \subsection{Cost}
 \label{sec:cost}
@@ -118,7 +119,7 @@ wrong classes (5--8\%). Three patterns recur.
 \emph{Rare look-alike classes.} The curve warning W.201b is mostly labelled as its mirror image W.201a or as W.207 in all four models and has an AP of only
 3\%; it has 27 training boxes against 144 for W.201a. P.103a is similarly confused with P.123a.
 
-\emph{Scene-level failures.} Of the 36 test boxes of W.201b, 35 come from one run of consecutive frames, and the missed height-limit signs
+\emph{Scene-level failures.} Of the 36 test boxes of W.201b, 34 come from one run of consecutive frames, and the missed height-limit signs
 (P.117) in Fig.~\ref{fig:examples}b recur over nine frames of another. The 371 test images form only about 90 such runs. Since each of the 38 test classes
 contributes $1/38$ of mAP, one scene flipping between two classes can move the score by more than a point, which fits the variation in
 Table~\ref{tab:rerun}.

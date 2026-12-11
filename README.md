@@ -76,7 +76,7 @@ python -m analysis.eda --data-root data/processed
 
 Preprocessing letterboxes to 640, drops boxes whose shorter side is below 8 px **in all splits**, assigns whole dHash scene clusters to one split, and adds crops of minority classes to train only. Result: 2,660 / 438 / 371 images. Test scores therefore do not cover signs below 8 px.
 
-**Known limitation:** hashing did not separate all video sequences. 79 of the 371 test images (21%) have a directly adjacent frame in train, so absolute scores are likely optimistic. See `python -m tools.leakage_check` and `results/leakage_check.json`.
+**Known limitation:** hashing did not separate all video sequences. At least 54 of the 371 test images (15%) show the same sign as an adjacent training frame (79, or 21%, by file number alone), so absolute scores are likely optimistic. See `python -m tools.leakage_check` and `results/leakage_check.json`.
 
 ## Dataset and experiment recipe
 
