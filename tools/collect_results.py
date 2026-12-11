@@ -30,6 +30,8 @@ CO3057_RUNS = {
 }
 # AP by size for the CO3057 Faster R-CNN runs, computed later from their saved test predictions.
 RESCORED = {"faster_rcnn_co3057": repo_root / "results/co3057_faster_rcnn_rescored.json"}
+# This run was evaluated at score threshold 0.05; its checkpoint was re-evaluated at the shared 0.001.
+REEVALUATED = repo_root / "results/faster_rcnn_s42_rescored.json"
 RERUNS = repo_root / "results/same_seed_reruns.json"
 METRICS = ("mAP50-95", "mAP50", "mAP75", "AR100", "AP_small", "mAP_medium", "mAP_large")
 FIELDS = ("source", "group", "seed", "run_id", "name", "state", "best_epoch", "refine_alpha", "val_mAP50-95", "val_AP_small",
@@ -116,6 +118,15 @@ def ci95(values: list[float]) -> float:
     return T95[len(values) - 1] * statistics.stdev(values) / len(values) ** 0.5 if len(values) > 1 else float("nan")
 
 
+def apply_reevaluation(rows: list[dict[str, Any]], record: dict[str, Any]) -> None:
+    """Replace the test metrics of one run by those of its re-evaluated checkpoint."""
+    for row in rows:
+        if row["run_id"] == record["run_id"]:
+            for key, value in {**record["metrics"], **record["extended"]}.items():
+                if key in METRICS:
+                    row[f"test_{key}"] = _number(value)
+
+
 def mean_std(values: list[float]) -> str:
     if not values:
         return "-"
@@ -167,7 +178,8 @@ def summary_markdown(rows: list[dict[str, Any]]) -> str:
             effect = list(paired_effects(averaged_rows(rows), metric, "online").values())
             lines.append(f"Online paired effect with duplicated cells averaged, {metric}: "
                          f"{statistics.mean(effect):+.3f} ± {ci95(effect):.3f}.")
-    lines += ["", "The `faster_rcnn_offline` runs used a 0.05 score threshold and 20 epochs; every other row uses 0.001.", "",
+    lines += ["", "`faster_rcnn_offline` is one 20-epoch run; its checkpoint was re-evaluated at the shared score threshold 0.001 "
+              "(`faster_rcnn_s42_rescored.json`).", "",
               "CO3057 rows come from our earlier course project (same data and test split; batch 24, up to 100 epochs, "
               "other hyperparameters). They are reference results, not runs of this repository. Faster R-CNN AP_small was "
               "computed from the saved predictions; YOLO26m predictions were not available.", ""]
@@ -180,6 +192,8 @@ def collect(api: Any, entity: str, project: str) -> list[dict[str, Any]]:
         config = dict(run.config)
         if run.state == "finished" and config.get("pipeline") in ("faster_rcnn", "yolo26m"):
             rows.append(make_row(run, "CO3133", new_group(config), int(config["seed"])))
+    if REEVALUATED.is_file():
+        apply_reevaluation(rows, json.loads(REEVALUATED.read_text(encoding="utf-8")))
     rows += rerun_rows()
     for group, runs in CO3057_RUNS.items():
         rescored = {}

@@ -1,0 +1,12 @@
+\section{Conclusion}
+We studied a minimal change to YOLO26m for small Vietnamese road signs: a gated residual branch on the P3 feature map, at
+less than 1\% additional cost, evaluated with paired seeds and a factorial design. The branch is almost free, but we found no reliable
+improvement in small-sign AP, and the network itself reduced the branch during training. Mosaic and geometric jitter improved test mAP by almost ten points under the
+same protocol. Two lessons go beyond this module. On this benchmark, differences of two or three points from one seed are not evidence. And
+hash-based deduplication alone does not separate video data; frame order must be checked as well. Natural next
+steps are a split by video sequence, a stride-4 level, which adds resolution instead of reweighting existing features, and more annotated scenes for rare mirrored
+classes and for night and rain.
+
+\subsubsection*{Acknowledgements and disclosure.} The preprocessing pipeline and the results marked $\dagger$ come from our CO3057 course project~\cite{co3057}. AI assistance (Claude)
+was used for translation, drafting, code integration, analysis scripts and running the repeated and robustness experiments; the authors checked the content and are responsible for it.
+Code, configurations and per-run results: \url{https://github.com/taitrn/VN-Road-Sign-Detection}. \todo{Link to the checkpoints.}

@@ -1,0 +1,114 @@
+{
+  "real_images": 3216,
+  "neighbours": {
+    "val_near_train": {
+      "images": 438,
+      "within_1": 79,
+      "within_3": 195,
+      "within_10": 348
+    },
+    "test_near_train": {
+      "images": 371,
+      "within_1": 79,
+      "within_3": 166,
+      "within_10": 316
+    },
+    "test_near_train_or_val": {
+      "images": 371,
+      "within_1": 140,
+      "within_3": 228,
+      "within_10": 336
+    }
+  },
+  "adjacent_train_test_pairs": {
+    "count": 84,
+    "dhash_min": 375,
+    "dhash_median": 458.0,
+    "dhash_max": 548,
+    "closest": [
+      {
+        "distance": 375,
+        "images": [
+          968,
+          969
+        ]
+      },
+      {
+        "distance": 382,
+        "images": [
+          1416,
+          1417
+        ]
+      },
+      {
+        "distance": 387,
+        "images": [
+          424,
+          425
+        ]
+      },
+      {
+        "distance": 389,
+        "images": [
+          847,
+          848
+        ]
+      },
+      {
+        "distance": 391,
+        "images": [
+          875,
+          876
+        ]
+      }
+    ]
+  },
+  "isolated": {
+    "no_neighbour_within_3": {
+      "images": 143,
+      "boxes": 367,
+      "classes": 26,
+      "runs": {
+        "yolo_baseline_on_s123": {
+          "mAP50-95": 0.5970370340516519,
+          "AP_small": 0.6081831713051817
+        },
+        "yolo_refine_on_s123": {
+          "mAP50-95": 0.640382284659746,
+          "AP_small": 0.6573134858150291
+        },
+        "yolo_baseline_on_s2026": {
+          "mAP50-95": 0.6035512615693802,
+          "AP_small": 0.6185163376088456
+        },
+        "yolo_refine_on_s2026": {
+          "mAP50-95": 0.6100274858185808,
+          "AP_small": 0.6192021416329263
+        }
+      }
+    },
+    "no_neighbour_within_10": {
+      "images": 35,
+      "boxes": 53,
+      "classes": 7,
+      "runs": {
+        "yolo_baseline_on_s123": {
+          "mAP50-95": 0.6901155115511551,
+          "AP_small": 0.6901155115511551
+        },
+        "yolo_refine_on_s123": {
+          "mAP50-95": 0.6696982555398396,
+          "AP_small": 0.6696982555398396
+        },
+        "yolo_baseline_on_s2026": {
+          "mAP50-95": 0.6808698727015559,
+          "AP_small": 0.6808698727015559
+        },
+        "yolo_refine_on_s2026": {
+          "mAP50-95": 0.6058722300801508,
+          "AP_small": 0.6058722300801508
+        }
+      }
+    }
+  }
+}

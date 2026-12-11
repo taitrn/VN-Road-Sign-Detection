@@ -1,6 +1,6 @@
 source,group,seed,run_id,name,state,best_epoch,refine_alpha,val_mAP50-95,val_AP_small,test_mAP50-95,test_mAP50,test_mAP75,test_AR100,test_AP_small,test_mAP_medium,test_mAP_large,url
 CO3133,faster_rcnn_offline,42,u6dgwzsg,faster_rcnn_s42_ep20_bs8_9e54764e,finished,,,,,0.465771,0.642812,0.567123,0.564876,,,,https://wandb.ai/HCMUT_DL/BTL/runs/u6dgwzsg
-CO3133,faster_rcnn_offline,42,ogb4ec8f,faster_rcnn_s42_ep20_bs8_5150186f,finished,,,,,0.469238,0.645297,0.558771,0.563546,,,,https://wandb.ai/HCMUT_DL/BTL/runs/ogb4ec8f
+CO3133,faster_rcnn_offline,42,ogb4ec8f,faster_rcnn_s42_ep20_bs8_5150186f,finished,,,,,0.481648,0.666896,0.573663,0.638548,0.466945,0.54424,0.736084,https://wandb.ai/HCMUT_DL/BTL/runs/ogb4ec8f
 CO3133,yolo26m_baseline_offline,42,1qh2fj53,yolo26m_s42_ep50_bs8_c4bcb654,finished,19,,0.49199,0.45673,0.562048,0.727629,0.68272,0.647716,0.52158,0.664652,0.567244,https://wandb.ai/HCMUT_DL/BTL/runs/1qh2fj53
 CO3133,yolo26m_baseline_online,42,279sfe14,yolo26m_s42_ep50_bs8_online_0e89db44,finished,27,,0.53475,0.478722,0.6514,0.826207,0.787946,0.703789,0.620935,0.687956,0.764521,https://wandb.ai/HCMUT_DL/BTL/runs/279sfe14
 CO3133,yolo26m_refine_offline,42,3b9xewni,yolo26m_s42_ep50_bs8_68f5c954,finished,31,0.012522,0.51016,0.453242,0.556859,0.726667,0.670848,0.603188,0.534616,0.594927,0.583663,https://wandb.ai/HCMUT_DL/BTL/runs/3b9xewni

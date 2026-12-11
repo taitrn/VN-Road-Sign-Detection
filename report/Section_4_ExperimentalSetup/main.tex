@@ -1,0 +1,127 @@
+\section{Experimental Setup}
+\subsection{Dataset}
+\textbf{Source and choice.} We use the Vietnam Road Signs Dataset (VNTS)~\cite{vnts}, published on Kaggle by the Data Palpating Team under CC BY-SA 4.0. It
+contains 3{,}216 images with 8{,}334 boxes in 52 classes that follow the national standard QCVN 41:2019~\cite{qcvn}. The images come from
+dashboard and street video at $960\times540$ (73.5\%), $1920\times1080$ (25.3\%) and
+$540\times960$ pixels (1.2\%). It suits our question because most signs are small, and its size allows fine-tuning a pretrained detector several
+times: one run takes 30--70 minutes on two Tesla T4 GPUs, and the 16 runs of the main experiment took 12.7 hours.
+
+\textbf{Inspection.} Figures~\ref{fig:samples} and~\ref{fig:data} show examples and distributions. All label files exist and have valid classes and
+coordinates, and 25 images without signs are kept as negatives. We found four issues.
+(1)~\emph{Imbalance}: the most frequent class has 1{,}071 boxes, the rarest 3, and 13 classes
+have fewer than 30. (2)~\emph{Near-duplicates}: the frames come from continuous video; hashing groups them into 314 clusters, and six clusters hold 61\%
+of the images. (3)~\emph{Position and scene bias}: 71\% of the sign centers lie in the upper half of the frame, and almost all scenes are sharp daytime images. (4)~\emph{Noise}: some
+visible signs have no label (Sect.~\ref{sec:errors}), and frames of one portrait video are stored sideways (Fig.~\ref{fig:samples}d).
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{Images/samples.pdf}
+\caption{Processed $640\times640$ images with labels. (a, b) Consecutive video frames that were assigned to different splits. (c) Typical small signs. (d) A
+frame stored sideways. Images: VNTS~\cite{vnts}, CC BY-SA 4.0.}
+\label{fig:samples}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{Images/dataset.pdf}
+\caption{Processed data. Left: training boxes per class, sorted by frequency. Right: share of COCO size groups in each split.}
+\label{fig:data}
+\end{figure}
+
+\subsection{Preprocessing and Splits}
+We reuse the processed data of~\cite{co3057}. (1)~Boxes whose shorter side is below 8 pixels at the 640 scale are removed
+(811 boxes, 9.7\%), since they keep too little detail to identify the class. (2)~Images are clustered by a 1024-bit difference hash (Hamming distance at most 380). (3)~Whole clusters are assigned to
+train, validation or test, with all 52 classes present in train.
+(4)~253 context crops of 37 minority classes, with mild scaling, blur and contrast changes, are added to train only, to reduce the imbalance.
+(5)~Images are letterboxed to $640\times640$ with grey padding, which keeps round and triangular signs undistorted. (6)~Hashes are
+recomputed, and images that match another split are moved out of the evaluation sets. Table~\ref{tab:splits} shows the result. Pixels are only divided by 255, and no statistic is
+fitted on validation or test data.
+
+\begin{table}[t]
+\caption{Processed splits. Images: original frames; crops: added minority crops. Small: box area below $32^2$ pixels.}
+\label{tab:splits}
+\centering
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{lrrrrrr}
+\toprule
+Split & Images & Crops & Boxes & Boxes/image & Classes & Small boxes \\
+\midrule
+Train & 2{,}407 & 253 & 5{,}743 & 2.16 & 52 & 74.3\% \\
+Validation & 438 & 0 & 1{,}204 & 2.75 & 39 & 66.2\% \\
+Test & 371 & 0 & 829 & 2.23 & 38 & 76.2\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{Leakage prevention and audit.} Frames of one video are strongly correlated, so a random image-level split would leak scenes; steps 2, 3 and 6 are
+meant to prevent this. While preparing this report we checked the result with a second criterion, the frame number in the file name, and found
+that hashing is not sufficient. Of the 371 test images, 79 (21\%) have a directly adjacent frame in the training set, and 228 (61\%) have a training or validation frame within three
+numbers. Most such pairs differ by more than the hash threshold because camera motion shifts fine texture, yet many show the same signs
+(Fig.~\ref{fig:samples}a,b). \emph{Absolute scores in this paper are therefore likely optimistic.} The comparison between models is less affected, because all models use the same
+images, but we also report results on the 143 test images without such a neighbor (Sect.~\ref{sec:robust}).
+
+\subsection{Training Protocol}
+Table~\ref{tab:protocol} lists the settings and the reason for each. Online augmentation consists of Mosaic and up to 10\% scale and translation jitter.
+Horizontal flipping is never used, because several classes are mirror images with opposite meanings. Color changes and MixUp are off to preserve the colors and
+symbols of tiny signs.
+
+\begin{table}[t]
+\caption{Training protocol of the factorial experiment.}
+\label{tab:protocol}
+\centering
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}L{2.6cm}L{4.6cm}L{4.1cm}@{}}
+\toprule
+Item & Setting & Reason \\
+\midrule
+Initialization & COCO weights, all layers trainable & small dataset; signs differ from COCO objects \\
+Optimizer & AdamW~\cite{adamw}, lr $2\times10^{-4}$, weight decay $5\times10^{-4}$ & stable fine-tuning with a small batch \\
+Schedule & 3 warm-up epochs, cosine decay, at most 50 epochs & protects pretrained weights at the start \\
+Batch, precision & 8 in total on two Tesla T4, mixed precision & same for all detectors trained here \\
+Mosaic & disabled for the last 10 scheduled epochs & final adaptation to natural images \\
+Model selection & best validation mAP, patience 10 epochs & the test set plays no role in selection \\
+Seeds & 42, 7, 21 in all cells; also 123, 2026 with augmentation & paired comparison; more seeds for the final setting \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{Experiment matrix.} Table~\ref{tab:matrix} links each comparison to a question. The size groups are the COCO ones. The class-frequency limits (30 and 150 boxes) were
+defined earlier for the minority crops, and the image degradations and their strengths were fixed in the code before any of these scores were computed. The degradations were
+added after the main results were known.
+
+\begin{table}[t]
+\caption{Experiment matrix.}
+\label{tab:matrix}
+\centering
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}L{4.3cm}L{4.4cm}L{2.7cm}@{}}
+\toprule
+Question & Comparison & Evidence \\
+\midrule
+Q1 Does refinement help small signs? & refine vs.\ baseline, same seed & Tables~\ref{tab:main} and~\ref{tab:paired}, Fig.~\ref{fig:paired} \\
+Q2 Does the effect depend on augmentation? & same, with augmentation on and off (ablation) & Table~\ref{tab:paired} \\
+Q3 How large is run-to-run variation? & five configurations trained twice & Table~\ref{tab:rerun} \\
+Q4 How does it compare with other detectors? & Faster R-CNN, separately tuned YOLO26m & Table~\ref{tab:main} \\
+Q5 Does it generalize to harder conditions? & degraded images, rare classes, isolated frames & Table~\ref{tab:robust}, Sect.~\ref{sec:robust} \\
+Q6 What does it cost? & parameters, GFLOPs, latency, memory & Sect.~\ref{sec:cost} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{Repeated runs.} Five cells with augmentation were executed twice with the same commit, library versions, data, seed and
+hardware type; only experiment logging was switched off in the second runs. The five cells were fixed before any of their primary results existed. The likely
+source of the differences is nondeterministic GPU arithmetic in multi-GPU training. The planned 16-run
+matrix is the only source of the YOLO26m rows in Table~\ref{tab:main} and of Table~\ref{tab:paired}; the second runs were never selected in place of a primary run. They are used to estimate variation
+(Table~\ref{tab:rerun}) and, because we kept their checkpoints and predictions, for the analyses in Sects.~\ref{sec:robust}--\ref{sec:errors}.
+
+\textbf{Baselines and unequal budgets.} The direct baseline is the unmodified YOLO26m under the identical protocol. As a second architecture we trained one Faster R-CNN R50-FPN in the same code
+base (marked $\ddagger$: seed 42, 20 epochs of SGD, batch 8, no augmentation). We also reuse, without retraining, the five-seed test results of our earlier
+project~\cite{co3057} (marked $\dagger$). File hashes confirm that the images, labels and splits are identical, but those models had a larger budget
+(batch 24, at most 100 epochs, a separate hyperparameter search). They are references, not controlled comparisons.
+
+\subsection{Metrics}
+We report COCO metrics~\cite{coco}, where higher is better: mAP (mean AP over IoU 0.50--0.95), AP$_{50}$, AP$_{75}$, AR$_{100}$, and our
+primary metric \textbf{AP$_S$}, the AP on boxes below $32^2$ pixels, which tests the hypothesis directly. All methods use one
+pycocotools evaluator, with score threshold 0.001, NMS IoU 0.5 and at most 100 detections per image. The metrics have limits. AP weights all classes equally, so
+classes with few test boxes add variance, and it does not separate localization errors from classification errors; we therefore add an outcome count per box in Sect.~\ref{sec:errors}.
+Only 38 of the 52 classes occur in the test split; the others are not measured. For cost we report parameters, GFLOPs, latency and peak memory.

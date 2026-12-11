@@ -22,12 +22,12 @@ Authors: Trần Anh Tài, Nguyễn Thanh Bình, Nguyễn Mạnh Tuấn, Trương
 - `vn_tsd/pipelines/yolo/`: P3 refinement module (the model contribution), trainer, experiment matrix, evaluation.
 - `vn_tsd/pipelines/faster_rcnn/`: Faster R-CNN training and evaluation.
 - `vn_tsd/eval/`: shared pycocotools evaluator with AP by object size.
-- `tools/collect_results.py`, `tools/error_analysis.py`, `tools/report_assets.py`, `demo/`, tests and notebooks 03-04.
+- `tools/collect_results.py`, `tools/error_analysis.py`, `tools/report_assets.py`, `tools/robustness.py`, `tools/leakage_check.py`, `demo/`, tests and notebooks 03-04.
 
 ## Data
 
 [Vietnam Road Signs Dataset (VNTS)](https://www.kaggle.com/datasets/maitam/vietnamese-traffic-signs), Data Palpating Team, CC BY-SA 4.0.
-The processed images and the crops in `report/generated/examples.pdf` are derivatives under the same licence.
+The processed images and the images in `report/Images/` are derivatives under the same licence.
 
 ## Third-party libraries
 

@@ -76,6 +76,8 @@ python -m analysis.eda --data-root data/processed
 
 Preprocessing letterboxes to 640, drops boxes whose shorter side is below 8 px **in all splits**, assigns whole dHash scene clusters to one split, and adds crops of minority classes to train only. Result: 2,660 / 438 / 371 images. Test scores therefore do not cover signs below 8 px.
 
+**Known limitation:** hashing did not separate all video sequences. 79 of the 371 test images (21%) have a directly adjacent frame in train, so absolute scores are likely optimistic. See `python -m tools.leakage_check` and `results/leakage_check.json`.
+
 ## Dataset and experiment recipe
 
 Point `--data-root` at the **processed** cache containing `data.yaml`, `meta.json`, `images/{train,val,test}`, and matching `labels/` folders. Empty label files are valid negatives. Training checks all pairs, dimensions, boxes, class names, and cross-split byte duplicates. It copies the input into a writable `.dataset` beneath the run directory; framework cache writes never touch the source. Allow enough disk space for this copy.
@@ -111,7 +113,7 @@ torchrun --standalone --nproc_per_node=2 -m tools.run_train --pipeline faster_rc
 python -m tools.run_eval --pipeline faster_rcnn --run-dir outputs/faster_rcnn/s42 --split test
 ```
 
-It reports the same metrics through the same evaluator and the same score threshold (0.001), NMS IoU (0.5) and 100 detections per image as YOLO26m. The two `faster_rcnn_s42_ep20` runs on W&B predate this change and used a score threshold of 0.05.
+It reports the same metrics through the same evaluator and the same score threshold (0.001), NMS IoU (0.5) and 100 detections per image as YOLO26m. The two `faster_rcnn_s42_ep20` runs on W&B predate this change and used a score threshold of 0.05; the checkpoint of the second one was re-evaluated at 0.001 (`results/faster_rcnn_s42_rescored.json`).
 
 ### Order of execution
 
