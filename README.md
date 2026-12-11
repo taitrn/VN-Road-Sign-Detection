@@ -85,7 +85,7 @@ python -m tools.scene_split audit --cache data/processed_scene --output results/
 
 ## Final results
 
-20 YOLO26m and 6 Faster R-CNN runs on the scene-level split: [summary](results/scene/summary.md), [per run](results/scene/runs.csv), [report](report/main.pdf). P3 refinement does not improve small-sign AP (test, augmentation on: -1.6 ± 3.8 points, 95% interval, five seeds). The earlier runs on the hash-based split are in `results/runs.csv`; their scores are not comparable. The released `v1.0-checkpoints` belong to that earlier split.
+20 YOLO26m and 6 Faster R-CNN runs on the scene-level split: [summary](results/scene/summary.md), [per run](results/scene/runs.csv), [report](report/main.pdf). P3 refinement does not improve small-sign AP (test, augmentation on: -1.6 ± 3.8 points, 95% interval, five seeds). The earlier runs on the hash-based split are in `results/runs.csv`; their scores are not comparable. The trained models are in the [`v2.0` release](#checkpoints).
 
 `python tools/kaggle_final_runs.py --job yolo_a|yolo_b|yolo_c|frcnn` repeats the runs on Kaggle (2x T4), and `python -m tools.import_final_runs --sessions DIR` imports the downloaded outputs.
 
@@ -137,21 +137,29 @@ Notebooks `03_train_faster_rcnn` and `04_train_yolo26m` hold the earlier experim
 
 ## Checkpoints
 
-Checkpoints are not committed; a matched pair is attached to the [`v1.0-checkpoints` release](https://github.com/taitrn/VN-Road-Sign-Detection/releases/tag/v1.0-checkpoints).
+Checkpoints are not committed; they are attached to the [`v2.0` release](https://github.com/taitrn/VN-Road-Sign-Detection/releases/tag/v2.0).
 
-Scores in %.
+Scores in %, on the split by scene.
 
 | File | Model | Best epoch | Val mAP50-95 | Test mAP50-95 | Test AP_small | SHA-256 |
 |---|---|---|---|---|---|---|
-| [`yolo26m_baseline_online_s123.pt`](https://github.com/taitrn/VN-Road-Sign-Detection/releases/download/v1.0-checkpoints/yolo26m_baseline_online_s123.pt) | YOLO26m + aug. | 44 | 53.5 | 62.8 | 61.2 | `412625bf204e20035b35d6777ad8c0fc378ddabd4b476b93a54da80efe92087e` |
-| [`yolo26m_p3refine_online_s123.pt`](https://github.com/taitrn/VN-Road-Sign-Detection/releases/download/v1.0-checkpoints/yolo26m_p3refine_online_s123.pt) | YOLO26m + aug. + P3 refine | 49 | 53.0 | 63.0 | 61.7 | `d6a7e80080fe2fb2a2466abf60fcc38668ffa0ff903ba663ca4ec25c468fc8fc` |
+| [`yolo26m_baseline_online_s42_scene.pt`](https://github.com/taitrn/VN-Road-Sign-Detection/releases/download/v2.0/yolo26m_baseline_online_s42_scene.pt) | YOLO26m + aug. | 38 | 40.8 | 36.8 | 34.5 | `f396f94e23d59957a99b746a73a8b335e2f4da44597badfe893be5e717fbb7cc` |
+| [`yolo26m_p3refine_online_s42_scene.pt`](https://github.com/taitrn/VN-Road-Sign-Detection/releases/download/v2.0/yolo26m_p3refine_online_s42_scene.pt) | YOLO26m + aug. + P3 refine | 16 | 43.4 | 34.1 | 30.6 | `981e510f21a4e3199bd2c8d8eb08450907f74be8a06123b641595b00c2d29349` |
+| [`faster_rcnn_online_s42_scene.pt`](https://github.com/taitrn/VN-Road-Sign-Detection/releases/download/v2.0/faster_rcnn_online_s42_scene.pt) | Faster R-CNN R50-FPN + aug. | 25 | 32.1 | 29.8 | 27.4 | `1705001192c3311cdab2f321a8f70c36230720bd5740f244db9bb0c77b21a9aa` |
 
 ```bash
-gh release download v1.0-checkpoints --repo taitrn/VN-Road-Sign-Detection --dir checkpoints
-python -m tools.run_predict --checkpoint checkpoints/yolo26m_p3refine_online_s123.pt --image /path/to/image.jpg --output outputs/prediction.json
+gh release download v2.0 --repo taitrn/VN-Road-Sign-Detection --dir checkpoints
+python -m tools.run_predict --checkpoint checkpoints/yolo26m_p3refine_online_s42_scene.pt --image /path/to/image.jpg --output outputs/prediction.json
+# Faster R-CNN: evaluate on the test split (add --device cpu without a GPU)
+mkdir -p outputs/frcnn_s42
+python -m tools.run_eval --pipeline faster_rcnn --run-dir outputs/frcnn_s42 --checkpoint checkpoints/faster_rcnn_online_s42_scene.pt --data-root data/processed_scene --split test
 ```
 
-Both come from the same-seed reruns (`CO3133-rerun` in `results/runs.csv`, seed 123, training commit `b120b20`), so their scores differ from the primary seed-123 runs in the main table. They are provided for inspection and inference, not chosen for their test score. The weights are fine-tuned from Ultralytics YOLO26m (AGPL-3.0) on VNTS (CC BY-SA 4.0); those terms apply to them, not this repository's MIT licence. Load them with this repository's code, not with `YOLO(path)`. Every training run also exports its own `checkpoints/checkpoint_best.pt` inside `run.zip`.
+All three were trained with seed 42 and online augmentation in the final runs (`results/scene/runs.csv`, commit `4299548`). Seed 42 is the first planned seed; the models were not chosen for their test score, and the report gives the mean over all seeds. The Faster R-CNN file holds the weights and configuration without the optimizer state.
+
+The YOLO26m weights are fine-tuned from Ultralytics YOLO26m (AGPL-3.0), the Faster R-CNN weights from torchvision (BSD-3-Clause), both on VNTS (CC BY-SA 4.0); those terms apply to them, not this repository's MIT licence. Load them with this repository's code, not with `YOLO(path)`. Every training run also exports its own `checkpoints/checkpoint_best.pt`.
+
+The older [`v1.0-checkpoints` release](https://github.com/taitrn/VN-Road-Sign-Detection/releases/tag/v1.0-checkpoints) holds two seed-123 models of the earlier hash-based split; their scores are not comparable.
 
 ## Evaluate, predict, and hand off
 
