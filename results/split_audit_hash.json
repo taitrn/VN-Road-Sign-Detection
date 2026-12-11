@@ -1,0 +1,126 @@
+{
+  "method": "SIFT + RANSAC against the 4 most similar frames of the other splits (test vs train+val, val vs train)",
+  "splits": {
+    "val": {
+      "images": 438,
+      "matches_at_least_20": 205,
+      "matches_at_least_30": 191,
+      "matches_at_least_50": 164,
+      "matches_at_least_100": 89
+    },
+    "test": {
+      "images": 371,
+      "matches_at_least_20": 301,
+      "matches_at_least_30": 262,
+      "matches_at_least_50": 225,
+      "matches_at_least_100": 171
+    }
+  },
+  "strongest": [
+    {
+      "inliers": 378,
+      "images": [
+        "1597",
+        "1598"
+      ]
+    },
+    {
+      "inliers": 363,
+      "images": [
+        "1633",
+        "1632"
+      ]
+    },
+    {
+      "inliers": 357,
+      "images": [
+        "2240",
+        "2239"
+      ]
+    },
+    {
+      "inliers": 356,
+      "images": [
+        "1633",
+        "1634"
+      ]
+    },
+    {
+      "inliers": 352,
+      "images": [
+        "1478",
+        "1479"
+      ]
+    },
+    {
+      "inliers": 344,
+      "images": [
+        "0006",
+        "0007"
+      ]
+    },
+    {
+      "inliers": 343,
+      "images": [
+        "1592",
+        "1591"
+      ]
+    },
+    {
+      "inliers": 342,
+      "images": [
+        "1597",
+        "1599"
+      ]
+    },
+    {
+      "inliers": 334,
+      "images": [
+        "1600",
+        "1599"
+      ]
+    },
+    {
+      "inliers": 333,
+      "images": [
+        "0001",
+        "0002"
+      ]
+    },
+    {
+      "inliers": 327,
+      "images": [
+        "1658",
+        "1657"
+      ]
+    },
+    {
+      "inliers": 326,
+      "images": [
+        "1553",
+        "1552"
+      ]
+    },
+    {
+      "inliers": 325,
+      "images": [
+        "1477",
+        "1479"
+      ]
+    },
+    {
+      "inliers": 322,
+      "images": [
+        "1553",
+        "1554"
+      ]
+    },
+    {
+      "inliers": 318,
+      "images": [
+        "1596",
+        "1598"
+      ]
+    }
+  ]
+}
