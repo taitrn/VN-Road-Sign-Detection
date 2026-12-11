@@ -14,4 +14,4 @@ python -m tools.report_assets --data-root data/processed_scene --old-data-root d
 cd report && latexmk -pdf main.tex
 ```
 
-`RUNS` holds the run folders of all sessions. The tag `report-fallback` is the previous version, based on the hash-based split.
+`RUNS` holds the run folders of all sessions. Commit `980bf2a` holds the previous version, based on the hash-based split.
